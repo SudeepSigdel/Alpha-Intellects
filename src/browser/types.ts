@@ -76,3 +76,15 @@ export interface ResolvedTarget {
   locator: import('playwright').Locator;
 }
 
+export const INTERACTIVE_DOM_ID_ATTRIBUTE = 'data-browser-interactive-id';
+
+export type InteractiveDOMTag = 'input' | 'button' | 'select' | 'textarea' | 'a';
+
+export interface InteractiveDOMElementDescriptor {
+  id: string;
+  tag: InteractiveDOMTag;
+}
+
+export interface InteractiveDOMSnapshot {
+  elements: InteractiveDOMElementDescriptor[];
+}

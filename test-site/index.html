@@ -59,6 +59,7 @@
 
       input,
       select,
+      textarea,
       button {
         font: inherit;
         padding: 12px 14px;
@@ -66,11 +67,32 @@
         border: 1px solid rgba(31, 41, 55, 0.18);
       }
 
+      textarea {
+        min-height: 96px;
+        resize: vertical;
+      }
+
       button {
         cursor: pointer;
         background: #111827;
         color: #fff;
         border-color: #111827;
+      }
+
+      a {
+        color: #0f766e;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      a:hover {
+        text-decoration: underline;
+      }
+
+      input[type='checkbox'] {
+        width: 18px;
+        height: 18px;
+        padding: 0;
       }
 
       button:hover {
@@ -83,6 +105,21 @@
         border-radius: 12px;
         background: rgba(17, 24, 39, 0.06);
         min-height: 24px;
+      }
+
+      .inline-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .sample-text {
+        display: grid;
+        gap: 4px;
+        margin-top: 20px;
+        padding: 16px;
+        border-radius: 14px;
+        background: rgba(15, 118, 110, 0.08);
       }
 
       .spacer {
@@ -123,6 +160,16 @@
         </div>
 
         <div class="field">
+          <label for="password">Password</label>
+          <input id="password" data-browser-target="test-password" type="password" autocomplete="current-password" />
+        </div>
+
+        <div class="field">
+          <label for="notes">Notes</label>
+          <textarea id="notes" data-browser-target="test-notes" placeholder="Add a short note"></textarea>
+        </div>
+
+        <div class="field">
           <label for="country">Country</label>
           <select id="country" data-browser-target="test-country">
             <option value="">Select a country</option>
@@ -132,10 +179,26 @@
           </select>
         </div>
 
+        <div class="field inline-row">
+          <input id="terms" data-browser-target="test-terms" type="checkbox" />
+          <label for="terms">Accept the terms</label>
+        </div>
+
         <button data-browser-target="test-button" type="button">Submit</button>
+        <button data-browser-target="test-disabled-button" type="button" disabled>Disabled action</button>
+        <a data-browser-target="test-help-link" href="#help">Help</a>
 
         <div class="status" data-browser-target="test-click-status">Button has not been clicked yet.</div>
         <div class="status" data-browser-target="submit-result">Waiting for submission.</div>
+
+        <input data-browser-target="test-hidden-input" type="text" hidden value="Hidden value" />
+        <button data-browser-target="test-hidden-button" type="button" hidden>Hidden button</button>
+      </section>
+
+      <section class="panel sample-text" aria-label="Non-interactive sample">
+        <div>Plain div content that should not be extracted.</div>
+        <p>Plain paragraph content that should not be extracted.</p>
+        <span>Plain span content that should not be extracted.</span>
       </section>
 
       <div class="spacer" aria-hidden="true"></div>

@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 
+import { INTERACTIVE_DOM_ID_ATTRIBUTE } from './types';
 import type { ResolvedTarget } from './types';
 
 export interface TargetResolver {
@@ -40,3 +41,11 @@ export class AttributeTargetResolver implements TargetResolver {
   }
 }
 
+export class InteractiveDOMTargetResolver extends AttributeTargetResolver {
+  constructor(options: Omit<AttributeTargetResolverOptions, 'attributeName'> = {}) {
+    super({
+      ...options,
+      attributeName: INTERACTIVE_DOM_ID_ATTRIBUTE,
+    });
+  }
+}
