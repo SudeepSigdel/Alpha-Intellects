@@ -40,6 +40,7 @@ export default defineConfig({
         // Preserve existing offscreen entry used by Person 1 runtime
         offscreen: resolve(__dirname, 'src/offscreen/offscreen.html'),
         // D3 / main entries
+        'content-script': resolve(__dirname, 'src/content/content-script.ts'),
         sidepanel: 'src/sidepanel/index.html',
         background: 'src/background/service-worker.ts',
       },

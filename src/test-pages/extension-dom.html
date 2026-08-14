@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Extension DOM Fixture</title>
+    <style>
+      body {
+        font-family: Arial, Helvetica, sans-serif;
+        margin: 0;
+        padding: 32px;
+        background: #f7f7fb;
+        color: #1f2937;
+      }
+
+      .panel {
+        max-width: 720px;
+        padding: 24px;
+        border-radius: 20px;
+        background: #ffffff;
+        border: 1px solid rgba(31, 41, 55, 0.12);
+      }
+
+      .field {
+        display: grid;
+        gap: 8px;
+        margin-bottom: 16px;
+      }
+
+      label {
+        font-weight: 700;
+      }
+
+      input,
+      textarea,
+      select,
+      button,
+      a {
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="panel">
+      <h1>Extension DOM Fixture</h1>
+
+      <div class="field">
+        <label for="ext-email">Email address</label>
+        <input
+          id="ext-email"
+          data-browser-target="ext-email"
+          type="email"
+          name="email"
+          placeholder="you@example.com"
+          value="prefilled@example.com"
+        />
+      </div>
+
+      <div class="field">
+        <label for="ext-password">Password</label>
+        <input
+          id="ext-password"
+          data-browser-target="ext-password"
+          type="password"
+          name="password"
+          placeholder="Enter your password"
+          value="super-secret-password"
+        />
+      </div>
+
+      <div class="field">
+        <label for="ext-notes">Notes</label>
+        <textarea
+          id="ext-notes"
+          data-browser-target="ext-notes"
+          name="notes"
+          placeholder="Add a short note"
+        >Remember to keep this private.</textarea>
+      </div>
+
+      <div class="field">
+        <label for="ext-country">Country</label>
+        <select id="ext-country" data-browser-target="ext-country" name="country">
+          <option value="">Select a country</option>
+          <option value="np" selected>Nepal</option>
+          <option value="in">India</option>
+          <option value="us">USA</option>
+        </select>
+      </div>
+
+      <label class="field">
+        <input
+          id="ext-remember"
+          data-browser-target="ext-remember"
+          type="checkbox"
+          name="remember"
+          checked
+        />
+        Remember me
+      </label>
+
+      <div class="field">
+        <span>Preferred contact</span>
+        <label>
+          <input id="ext-contact-email" data-browser-target="ext-contact-email" type="radio" name="contact" />
+          Email
+        </label>
+        <label>
+          <input id="ext-contact-phone" data-browser-target="ext-contact-phone" type="radio" name="contact" checked />
+          Phone
+        </label>
+      </div>
+
+      <button data-browser-target="ext-submit" type="button">Sign in</button>
+      <button data-browser-target="ext-search" type="button" aria-label="Search"></button>
+      <button data-browser-target="ext-invite" type="button" role="switch" aria-labelledby="ext-invite-label"></button>
+      <span id="ext-invite-label">Invite team</span>
+      <button data-browser-target="ext-disabled" type="button" disabled>Disabled control</button>
+      <a data-browser-target="ext-link" href="/register">Create account</a>
+
+      <input data-browser-target="ext-hidden-input" type="hidden" value="Hidden token" />
+      <button data-browser-target="ext-hidden-button" type="button" hidden>Hidden button</button>
+      <button data-browser-target="ext-display-none" type="button" style="display: none">Display none</button>
+      <button data-browser-target="ext-visibility-hidden" type="button" style="visibility: hidden">Visibility hidden</button>
+      <button data-browser-target="ext-aria-hidden" type="button" aria-hidden="true">Aria hidden</button>
+    </main>
+  </body>
+</html>

@@ -1,39 +1,17 @@
 import type { BrowserActionKind, BrowserActionResult, BrowserActionSuccess } from '../browser/types';
+import {
+  EXTENSION_MESSAGE_TYPES,
+  type ExecuteScriptOperation,
+  type ExecuteScriptRequest,
+  type ExecuteScriptResponse,
+  type ExtractDomRequest,
+  type ExtractDomResponse,
+} from '../contracts/extension-message-schema';
+import type { DOMSnapshot } from '../contracts/dom-schema';
 
 const TARGET_ATTRIBUTE = 'data-browser-target';
-const EXECUTE_SCRIPT_MESSAGE = 'AEGIS_EXECUTE_SCRIPT';
 
 type TabId = number;
-
-type ExecuteScriptOperation =
-  | {
-      op: 'SCROLL';
-      deltaY: number;
-    }
-  | {
-      op: 'HAS_TARGET';
-      attributeName: string;
-      targetValue: string;
-    }
-  | {
-      op: 'RUN_TARGET_ACTION';
-      attributeName: string;
-      targetValue: string;
-      mode: 'CLICK' | 'TYPE' | 'SELECT';
-      payload: string | null;
-    };
-
-interface ExecuteScriptRequest {
-  type: typeof EXECUTE_SCRIPT_MESSAGE;
-  tabId: TabId;
-  operation: ExecuteScriptOperation;
-}
-
-interface ExecuteScriptResponse {
-  ok: boolean;
-  result?: unknown;
-  error?: string;
-}
 
 export class ExtensionController {
   async navigate(value: string): Promise<BrowserActionResult> {
@@ -93,6 +71,25 @@ export class ExtensionController {
       return this.success('SCROLL', { value: String(deltaY) });
     } catch {
       return this.failure('SCROLL', 'Could not scroll the page');
+    }
+  }
+
+  async extractDOMSnapshot(): Promise<DOMSnapshot> {
+    try {
+      const tabId = await this.getActiveTabId();
+      const response = await this.sendRuntimeMessage<ExtractDomRequest, ExtractDomResponse>({
+        type: EXTENSION_MESSAGE_TYPES.EXTRACT_DOM,
+        tabId,
+      });
+
+      if (!response.ok) {
+        throw new Error(response.error ?? 'Unknown DOM extraction failure');
+      }
+
+      return response.snapshot;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown runtime error';
+      throw new Error(`Could not extract DOM snapshot: ${message}`, { cause: error });
     }
   }
 
@@ -183,15 +180,40 @@ export class ExtensionController {
     operation: ExecuteScriptOperation,
   ): Promise<unknown> {
     const request: ExecuteScriptRequest = {
-      type: EXECUTE_SCRIPT_MESSAGE,
+      type: EXTENSION_MESSAGE_TYPES.EXECUTE_SCRIPT,
       tabId,
       operation,
     };
 
-    let response: ExecuteScriptResponse | undefined;
+    try {
+      const response = (await chrome.runtime.sendMessage(request)) as ExecuteScriptResponse | undefined;
+      if (!response) {
+        throw new Error('No response from extension runtime');
+      }
+
+      if (!response.ok) {
+        throw new Error(response.error ?? 'Unknown script execution failure');
+      }
+
+      return response.result;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('Receiving end does not exist')) {
+        throw new Error(
+          'Background worker is not connected. Reload the unpacked extension and verify the dist build is loaded.',
+          { cause: error },
+        );
+      }
+
+      throw error;
+    }
+  }
+
+  private async sendRuntimeMessage<TRequest, TResponse>(request: TRequest): Promise<TResponse> {
+    let response: TResponse | undefined;
 
     try {
-      response = (await chrome.runtime.sendMessage(request)) as ExecuteScriptResponse | undefined;
+      response = (await chrome.runtime.sendMessage(request)) as TResponse | undefined;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes('Receiving end does not exist')) {
@@ -208,11 +230,7 @@ export class ExtensionController {
       throw new Error('No response from extension runtime');
     }
 
-    if (!response.ok) {
-      throw new Error(response.error ?? 'Unknown script execution failure');
-    }
-
-    return response.result;
+    return response;
   }
 
   private success(action: BrowserActionKind, extras: Partial<BrowserActionSuccess> = {}): BrowserActionSuccess {
