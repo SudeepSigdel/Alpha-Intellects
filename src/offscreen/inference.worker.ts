@@ -1,5 +1,6 @@
 import {
   CreateMLCEngine,
+  hasModelInCache,
   type InitProgressCallback,
   type MLCEngine,
 } from '@mlc-ai/web-llm';
@@ -10,8 +11,12 @@ import type {
   InferenceRequestInput,
   InferenceResponseMessage,
   InferenceWorkerMessage,
+  ModelReadyMessage,
+  ModelStatusResponseMessage,
 } from '../contracts/message-schema';
-import { DEFAULT_INFERENCE_MAX_TOKENS, PERSON1_MODEL_ID } from '../shared/constants';
+import { MODEL_ACTION_JSON_SCHEMA_STRING } from '../model/action-json-schema';
+import { createAegisWebLLMConfig } from '../model/webllm-app-config';
+import { DEFAULT_INFERENCE_MAX_TOKENS, INFERENCE_MESSAGE_TYPES, PERSON1_MODEL_ID } from '../shared/constants';
 import {
   InferenceCancelledError,
   InferenceFailureError,
@@ -28,6 +33,8 @@ import {
   createInferenceResponseMessage,
   isInferenceCancelMessage,
   isInferenceRequestMessage,
+  isModelPrepareRequestMessage,
+  isModelStatusRequestMessage,
   parseProposedAction,
   serializeInferenceMessage,
 } from './inference-shared';
@@ -40,6 +47,8 @@ export interface InferenceWorkerRuntimeOptions {
 
 export interface InferenceWorkerRuntime {
   handleRequest: (request: InferenceRequestInput) => Promise<InferenceResponseMessage | InferenceErrorMessage>;
+  getModelStatus: (requestId: string) => Promise<ModelStatusResponseMessage>;
+  prepareModel: (requestId: string) => Promise<ModelReadyMessage | InferenceErrorMessage>;
   cancelRequest: (requestId: string) => void;
   dispose: () => Promise<void>;
 }
@@ -105,6 +114,38 @@ function isWebGPUAvailable(): boolean {
   return typeof navigator !== 'undefined' && navigator.gpu !== undefined;
 }
 
+async function verifyModelResources(): Promise<void> {
+  const record = createAegisWebLLMConfig().model_list.find((item) => item.model_id === PERSON1_MODEL_ID);
+  if (!record) {
+    throw new ModelLoadError(`Model record ${PERSON1_MODEL_ID} is missing.`);
+  }
+
+  const checks = [
+    { label: 'bundled model WASM', url: record.model_lib },
+    { label: 'model configuration', url: new URL('mlc-chat-config.json', `${record.model.replace(/\/$/, '')}/resolve/main/`).href },
+  ];
+
+  for (const check of checks) {
+    let response: Response;
+    try {
+      response = await fetch(check.url);
+    } catch (error) {
+      throw new ModelLoadError(`${check.label} could not be fetched from ${check.url}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!response.ok) {
+      throw new ModelLoadError(`${check.label} returned HTTP ${response.status} from ${check.url}`);
+    }
+    if (check.label === 'bundled model WASM') {
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength === 0) {
+        throw new ModelLoadError(`Bundled model WASM is empty at ${check.url}`);
+      }
+    } else {
+      await response.body?.cancel();
+    }
+  }
+}
+
 async function getEngine(
   requestId: string,
   emit: (message: InferenceWorkerMessage) => void,
@@ -146,6 +187,7 @@ async function getEngine(
     };
 
     const engineConfig = {
+      appConfig: createAegisWebLLMConfig(),
       initProgressCallback,
     };
     const chatOpts = undefined;
@@ -168,7 +210,7 @@ async function getEngine(
       cachedEnginePromise = null;
       cachedEngine = null;
       cachedInitMs = undefined;
-      throw new ModelLoadError(error instanceof Error ? error.message : 'Failed to initialize WebLLM.');
+      throw new ModelLoadError(error instanceof Error ? `${error.name}: ${error.message}` : String(error));
     });
   }
 
@@ -211,13 +253,14 @@ async function executeInferenceRequest(
         },
         {
           role: 'user',
-          content: buildInferencePrompt(request),
+          content: request.prompt ?? buildInferencePrompt(request),
         },
       ],
       temperature: 0.2,
       max_tokens: DEFAULT_INFERENCE_MAX_TOKENS,
       response_format: {
         type: 'json_object',
+        schema: MODEL_ACTION_JSON_SCHEMA_STRING,
       },
       extra_body: {
         enable_latency_breakdown: true,
@@ -290,6 +333,29 @@ export function createInferenceWorkerRuntime(
   const createEngine = options.createEngine ?? CreateMLCEngine;
 
   return {
+    async getModelStatus(requestId: string): Promise<ModelStatusResponseMessage> {
+      const cached = await hasModelInCache(PERSON1_MODEL_ID, createAegisWebLLMConfig());
+      return {
+        type: INFERENCE_MESSAGE_TYPES.MODEL_STATUS_RESPONSE,
+        requestId,
+        modelId: PERSON1_MODEL_ID,
+        cached,
+      };
+    },
+    async prepareModel(requestId: string): Promise<ModelReadyMessage | InferenceErrorMessage> {
+      try {
+        await verifyModelResources();
+        await getEngine(requestId, emit, createEngine, options.now ?? runtimeNow);
+        return {
+          type: INFERENCE_MESSAGE_TYPES.MODEL_READY,
+          requestId,
+          modelId: PERSON1_MODEL_ID,
+          cached: true,
+        };
+      } catch (error) {
+        return createInferenceErrorMessage(requestId, error);
+      }
+    },
     async handleRequest(request: InferenceRequestInput): Promise<InferenceResponseMessage | InferenceErrorMessage> {
       if (activeRequest) {
         return createInferenceErrorMessage(
@@ -355,8 +421,23 @@ if (typeof DedicatedWorkerGlobalScope !== 'undefined' && self instanceof Dedicat
         goal: message.goal,
         snapshot: message.snapshot as DOMSchema,
         taskContext: message.taskContext,
+        prompt: message.prompt,
       });
       postWorkerMessage(response);
+      return;
+    }
+
+    if (isModelStatusRequestMessage(message)) {
+      try {
+        postWorkerMessage(await runtime.getModelStatus(message.requestId));
+      } catch (error) {
+        postWorkerMessage(createInferenceErrorMessage(message.requestId, error));
+      }
+      return;
+    }
+
+    if (isModelPrepareRequestMessage(message)) {
+      postWorkerMessage(await runtime.prepareModel(message.requestId));
       return;
     }
 

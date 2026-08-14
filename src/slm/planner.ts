@@ -39,6 +39,8 @@ export interface PlannerOptions {
   controller?: Pick<ExtensionController, 'extractDOMSnapshot'>;
   requestId?: string;
   taskContext?: TaskContext;
+  completedActions?: readonly string[];
+  blockedActions?: readonly string[];
 }
 
 const DEFAULT_TASK_CONTEXT: TaskContext = {
@@ -75,14 +77,23 @@ export async function planActions(goal: string, options: PlannerOptions = {}): P
     const snapshot = await controller.extractDOMSnapshot();
     const domContext = domSnapshotToContext(snapshot);
 
-    const request: InferenceRequestInput = {
+    const promptInput: InferenceRequestInput = {
       requestId: options.requestId ?? createRequestId(),
       goal: normalizedGoal,
       snapshot,
-      taskContext: options.taskContext ?? DEFAULT_TASK_CONTEXT,
+      taskContext: {
+        ...DEFAULT_TASK_CONTEXT,
+        ...options.taskContext,
+        completed_actions: options.completedActions ?? [],
+        blocked_actions: options.blockedActions ?? [],
+      },
     };
 
-    const prompt = buildInferencePrompt(request);
+    const prompt = buildInferencePrompt(promptInput);
+    const request: InferenceRequestInput = {
+      ...promptInput,
+      prompt,
+    };
 
     console.log('[planner] extracted DOM snapshot:', snapshot);
     console.log('[planner] DOM context:\n' + domContext);

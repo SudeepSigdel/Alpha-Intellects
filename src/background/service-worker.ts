@@ -177,11 +177,38 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
               return { ok: false, reason: 'not-text-input' };
             }
 
+            if (element.disabled || element.readOnly || element.type === 'password' || element.type === 'file') {
+              return { ok: false, reason: 'not-editable' };
+            }
+
+            const nextValue = payload ?? '';
+            const previousValue = element.value;
+            const prototype = element instanceof HTMLInputElement
+              ? HTMLInputElement.prototype
+              : HTMLTextAreaElement.prototype;
+            const valueSetter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
+
             element.focus();
-            element.value = payload ?? '';
-            element.dispatchEvent(new Event('input', { bubbles: true }));
-            element.dispatchEvent(new Event('change', { bubbles: true }));
-            return { ok: true };
+            if (valueSetter) valueSetter.call(element, nextValue);
+            else element.value = nextValue;
+
+            // React-controlled fields may track the last assigned value. Resetting
+            // the tracker makes the bubbled input event observable to React while
+            // remaining harmless on ordinary DOM inputs.
+            const trackedElement = element as typeof element & {
+              _valueTracker?: { setValue: (value: string) => void };
+            };
+            trackedElement._valueTracker?.setValue(previousValue);
+
+            element.dispatchEvent(new InputEvent('input', {
+              bubbles: true,
+              composed: true,
+              inputType: 'insertText',
+              data: nextValue,
+            }));
+            element.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+            element.blur();
+            return { ok: element.value === nextValue, value: element.value };
           }
 
           if (!(element instanceof HTMLSelectElement)) {

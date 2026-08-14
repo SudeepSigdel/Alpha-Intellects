@@ -154,6 +154,23 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
       fields.placeholder = placeholder;
     }
 
+    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
+      fields.required = element.required;
+    }
+
+    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+      fields.readOnly = element.readOnly;
+      const autocomplete = normalizeText(element.autocomplete);
+      if (autocomplete && autocomplete !== 'off') fields.autocomplete = autocomplete;
+    }
+
+    if (element instanceof HTMLInputElement) {
+      const min = normalizeText(element.min);
+      const max = normalizeText(element.max);
+      if (min) fields.min = min;
+      if (max) fields.max = max;
+    }
+
     if (element instanceof HTMLButtonElement || element instanceof HTMLAnchorElement) {
       const text = getVisibleText(element);
       if (text) {
@@ -223,7 +240,13 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
 
       if (element.type === 'checkbox' || element.type === 'radio') {
         snapshotElement.checked = element.checked;
+      } else if (element.type !== 'password' && element.type !== 'file' && element.value.length > 0) {
+        snapshotElement.hasValue = true;
       }
+    }
+
+    if (element instanceof HTMLTextAreaElement && element.value.length > 0) {
+      snapshotElement.hasValue = true;
     }
 
     if (element instanceof HTMLSelectElement) {
@@ -231,6 +254,7 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
         value: option.value,
         text: normalizeText(option.text) ?? '',
         selected: option.selected || undefined,
+        disabled: option.disabled || undefined,
       }));
     }
 

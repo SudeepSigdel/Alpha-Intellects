@@ -9,4 +9,8 @@ export const INFERENCE_MESSAGE_TYPES = {
   RESPONSE: 'inference/response',
   ERROR: 'inference/error',
   CANCEL: 'inference/cancel',
+  MODEL_STATUS_REQUEST: 'model/status-request',
+  MODEL_STATUS_RESPONSE: 'model/status-response',
+  MODEL_PREPARE_REQUEST: 'model/prepare-request',
+  MODEL_READY: 'model/ready',
 } as const;

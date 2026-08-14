@@ -2,17 +2,18 @@
   "name": "aegisweb",
   "version": "0.1.0",
   "private": true,
-  "description": "AegisWeb — a privacy-preserving, zero-trust local browser workflow agent by Alpha-Intellects.",
+  "description": "AegisWeb \u2014 a privacy-preserving, zero-trust local browser workflow agent by Alpha-Intellects.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "test:site": "vite --host 127.0.0.1 --port 4173",
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && vite build",
+    "build": "npm run prepare:model-runtime && npm run typecheck && vite build",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest --passWithNoTests",
     "lint": "eslint .",
-    "check": "npm run typecheck && npm test && npm run lint"
+    "check": "npm run typecheck && npm test && npm run lint",
+    "prepare:model-runtime": "node scripts/prepare-model-runtime.mjs"
   },
   "engines": {
     "node": ">=22.12.0",

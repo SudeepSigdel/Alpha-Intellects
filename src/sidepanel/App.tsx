@@ -47,7 +47,9 @@ function StatusDot({ color }: { color: string }) {
 
 function App() {
   const [goal, setGoal] = useState('');
-  const { entries, prompt, busy, run, clear } = useAgentActions();
+  const { entries, prompt, busy, modelState, setupModel, run, clear } = useAgentActions();
+  const modelBusy = modelState.status === 'checking' || modelState.status === 'downloading' || modelState.status === 'initializing';
+  const modelReady = modelState.status === 'ready';
 
   return (
     <div className="flex min-h-full flex-col bg-zinc-950 text-zinc-100">
@@ -65,6 +67,44 @@ function App() {
       </header>
 
       <main className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
+        <section className={`rounded-lg border px-4 py-3 ${modelReady ? 'border-emerald-400/20 bg-emerald-400/5' : 'border-amber-400/20 bg-zinc-900'}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-medium text-zinc-200">Local model setup</h2>
+              <p className="mt-1 text-xs text-zinc-500">Qwen2.5 0.5B · approximately {Math.round(modelState.requiredVramMb)} MB VRAM</p>
+            </div>
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${
+              modelReady
+                ? 'bg-emerald-400/10 text-emerald-300 ring-emerald-400/30'
+                : modelState.status === 'error' || modelState.status === 'unsupported'
+                  ? 'bg-red-400/10 text-red-300 ring-red-400/30'
+                  : 'bg-amber-400/10 text-amber-300 ring-amber-400/30'
+            }`}>
+              {modelState.status.toUpperCase()}
+            </span>
+          </div>
+          <p className="mt-3 text-xs text-zinc-400">{modelState.error ?? modelState.message}</p>
+          {modelBusy ? (
+            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-zinc-800">
+              <div
+                className="h-full rounded-full bg-emerald-400 transition-all"
+                style={{ width: `${Math.max(2, Math.round(modelState.progress * 100))}%` }}
+              />
+            </div>
+          ) : null}
+          {!modelReady && modelState.status !== 'unsupported' ? (
+            <button
+              type="button"
+              onClick={() => void setupModel()}
+              disabled={modelBusy}
+              className="mt-3 inline-flex w-full items-center justify-center rounded-md bg-emerald-400 px-3 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
+            >
+              {modelBusy ? 'Preparing local model…' : modelState.status === 'error' ? 'Retry model setup' : 'Download and prepare model'}
+            </button>
+          ) : null}
+          <p className="mt-2 text-[11px] text-zinc-600">The executable WASM ships with AegisWeb. Model weights are downloaded once and cached in IndexedDB.</p>
+        </section>
+
         <section className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
           <label htmlFor="goal" className="text-sm font-medium text-zinc-200">
             Task goal
@@ -81,10 +121,10 @@ function App() {
           <button
             type="button"
             onClick={() => void run(goal)}
-            disabled={busy}
+            disabled={busy || !modelReady}
             className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-emerald-400 px-3 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/40 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
           >
-            {busy ? 'Running…' : 'Run'}
+            {busy ? 'Running…' : modelReady ? 'Run' : 'Set up model first'}
           </button>
         </section>
 
@@ -111,8 +151,8 @@ function App() {
             <div className="flex items-center justify-between">
               <dt className="text-zinc-400">Local model</dt>
               <dd className="flex items-center gap-1.5 text-zinc-200">
-                <StatusDot color="bg-emerald-400" />
-                Ready
+                <StatusDot color={modelReady ? 'bg-emerald-400' : modelState.status === 'error' ? 'bg-red-400' : 'bg-amber-400'} />
+                {modelReady ? 'Ready' : modelState.status}
               </dd>
             </div>
             <div className="flex items-center justify-between">

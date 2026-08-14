@@ -58,11 +58,6 @@ function contentScriptBundle(): Plugin {
 export default defineConfig({
   plugins: [react(), contentScriptBundle(), extensionEntryRoot()],
   base: './',
-  resolve: {
-    alias: {
-      '@mlc-ai/web-llm': resolve(__dirname, 'src/shims/web-llm.ts'),
-    },
-  },
   build: {
     rollupOptions: {
       input: {

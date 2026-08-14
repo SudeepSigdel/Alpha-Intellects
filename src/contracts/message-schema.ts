@@ -8,12 +8,42 @@ export type InferenceResponseType = 'inference/response';
 export type InferenceErrorType = 'inference/error';
 export type InferenceCancelType = 'inference/cancel';
 
+export type ModelStatusRequestType = 'model/status-request';
+export type ModelStatusResponseType = 'model/status-response';
+export type ModelPrepareRequestType = 'model/prepare-request';
+export type ModelReadyType = 'model/ready';
+
+export interface ModelStatusRequestMessage {
+  type: ModelStatusRequestType;
+  requestId: string;
+}
+
+export interface ModelStatusResponseMessage {
+  type: ModelStatusResponseType;
+  requestId: string;
+  modelId: string;
+  cached: boolean;
+}
+
+export interface ModelPrepareRequestMessage {
+  type: ModelPrepareRequestType;
+  requestId: string;
+}
+
+export interface ModelReadyMessage {
+  type: ModelReadyType;
+  requestId: string;
+  modelId: string;
+  cached: true;
+}
+
 export interface InferenceRequestMessage {
   type: InferenceRequestType;
   requestId: string;
   goal: string;
   snapshot: DOMSchema;
   taskContext?: TaskContext;
+  prompt?: string;
 }
 
 export interface InferenceProgressMessage {
@@ -67,13 +97,18 @@ export type InferenceWorkerMessage =
   | InferenceProgressMessage
   | InferenceResponseMessage
   | InferenceErrorMessage
-  | InferenceCancelMessage;
+  | InferenceCancelMessage
+  | ModelStatusRequestMessage
+  | ModelStatusResponseMessage
+  | ModelPrepareRequestMessage
+  | ModelReadyMessage;
 
 export interface InferenceRequestInput {
   requestId: string;
   goal: string;
   snapshot: DOMSchema;
   taskContext?: TaskContext;
+  prompt?: string;
 }
 
 export interface InferenceResult {

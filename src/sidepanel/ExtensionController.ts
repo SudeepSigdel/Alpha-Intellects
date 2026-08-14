@@ -9,7 +9,7 @@ import {
 } from '../contracts/extension-message-schema';
 import type { DOMSnapshot } from '../contracts/dom-schema';
 
-const TARGET_ATTRIBUTE = 'data-browser-target';
+const TARGET_ATTRIBUTE = 'data-browser-interactive-id';
 
 const MESSAGE_TIMEOUT_MS = 10_000;
 
@@ -160,6 +160,10 @@ export class ExtensionController {
 
     if (reason === 'not-text-input') {
       return 'Target is not a text input or textarea';
+    }
+
+    if (reason === 'not-editable') {
+      return 'Target input is disabled, read-only, or sensitive';
     }
 
     if (reason === 'not-select') {

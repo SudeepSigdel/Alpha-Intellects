@@ -168,6 +168,45 @@ describe('WebLLMModel adapter', () => {
     expect(received[0].goal).toBe('Click apply');
   });
 
+  it('forwards the exact prebuilt action prompt and request contract', async () => {
+    const received: InferenceRequestInput[] = [];
+    const requestSpy = vi.fn().mockImplementation(async (request: InferenceRequestInput) => {
+      received.push(request);
+      return {
+        type: 'inference/response',
+        requestId: request.requestId,
+        modelAction: { type: 'CLICK', targetId: 'e2' },
+        metrics: { modelId: 'person1', inferenceMs: 5 },
+      } as InferenceResponseMessage;
+    });
+
+    const host: OffscreenInferenceHost = {
+      requestInference: requestSpy,
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+
+    const model = new WebLLMModel({}, { hostFactory: () => host });
+    await model.initialize();
+    await model.generate({
+      task: 'Click apply',
+      snapshot,
+      prompt: 'EXACT FINAL PROMPT',
+      requestId: 'req-exact-prompt',
+      taskContext: { allowed_capabilities: ['CLICK'] },
+    });
+
+    expect(received[0]).toMatchObject({
+      requestId: 'req-exact-prompt',
+      goal: 'Click apply',
+      snapshot,
+      prompt: 'EXACT FINAL PROMPT',
+      taskContext: { allowed_capabilities: ['CLICK'] },
+    });
+    await model.dispose();
+  });
+
   it('does not fabricate an empty snapshot for the inference request', async () => {
     const received: InferenceRequestInput[] = [];
     const requestSpy = vi.fn().mockImplementation(async (request: InferenceRequestInput) => {

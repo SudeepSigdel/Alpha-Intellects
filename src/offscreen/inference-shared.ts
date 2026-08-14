@@ -8,6 +8,10 @@ import type {
   InferenceRequestInput,
   InferenceRequestMessage,
   InferenceResponseMessage,
+  ModelPrepareRequestMessage,
+  ModelReadyMessage,
+  ModelStatusRequestMessage,
+  ModelStatusResponseMessage,
 } from '../contracts/message-schema';
 import { DEFAULT_INFERENCE_MAX_TOKENS, INFERENCE_MESSAGE_TYPES, PERSON1_MODEL_ID } from '../shared/constants';
 import { serializeError } from '../shared/errors';
@@ -30,6 +34,31 @@ export function getSupportedActionValues(): readonly ModelAction['type'][] {
   return ACTION_TYPES;
 }
 
+
+export function createModelStatusRequestMessage(requestId: string): ModelStatusRequestMessage {
+  return { type: INFERENCE_MESSAGE_TYPES.MODEL_STATUS_REQUEST, requestId };
+}
+
+export function createModelPrepareRequestMessage(requestId: string): ModelPrepareRequestMessage {
+  return { type: INFERENCE_MESSAGE_TYPES.MODEL_PREPARE_REQUEST, requestId };
+}
+
+export function isModelStatusRequestMessage(message: unknown): message is ModelStatusRequestMessage {
+  return isObject(message) && message.type === INFERENCE_MESSAGE_TYPES.MODEL_STATUS_REQUEST && typeof message.requestId === 'string';
+}
+
+export function isModelStatusResponseMessage(message: unknown): message is ModelStatusResponseMessage {
+  return isObject(message) && message.type === INFERENCE_MESSAGE_TYPES.MODEL_STATUS_RESPONSE && typeof message.requestId === 'string' && typeof message.cached === 'boolean';
+}
+
+export function isModelPrepareRequestMessage(message: unknown): message is ModelPrepareRequestMessage {
+  return isObject(message) && message.type === INFERENCE_MESSAGE_TYPES.MODEL_PREPARE_REQUEST && typeof message.requestId === 'string';
+}
+
+export function isModelReadyMessage(message: unknown): message is ModelReadyMessage {
+  return isObject(message) && message.type === INFERENCE_MESSAGE_TYPES.MODEL_READY && typeof message.requestId === 'string' && message.cached === true;
+}
+
 export function calculateTokensPerSecond(tokens: number | undefined, inferenceMs: number): number | undefined {
   if (typeof tokens !== 'number' || !Number.isFinite(tokens) || tokens < 0 || inferenceMs <= 0) {
     return undefined;
@@ -45,6 +74,7 @@ export function createInferenceRequestMessage(input: InferenceRequestInput): Inf
     goal: input.goal,
     snapshot: input.snapshot,
     taskContext: input.taskContext,
+    prompt: input.prompt,
   };
 }
 
@@ -103,7 +133,8 @@ export function isInferenceRequestMessage(message: unknown): message is Inferenc
     message.type === INFERENCE_MESSAGE_TYPES.REQUEST &&
     typeof message.requestId === 'string' &&
     typeof message.goal === 'string' &&
-    isObject(message.snapshot)
+    isObject(message.snapshot) &&
+    (message.prompt === undefined || (typeof message.prompt === 'string' && message.prompt.trim().length > 0))
   );
 }
 

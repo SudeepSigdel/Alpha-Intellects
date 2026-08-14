@@ -3,6 +3,7 @@ import {
   CreateMLCEngine,
   CreateWebWorkerMLCEngine,
   prebuiltAppConfig,
+  type ChatCompletionRequest,
   type InitProgressCallback,
   type InitProgressReport,
 } from '@mlc-ai/web-llm';
@@ -12,6 +13,7 @@ import type {
   InferenceRequestInput,
 } from '../../src/contracts/message-schema';
 import { ALLOWED_ACTIONS } from '../../src/contracts/action-schema';
+import { MODEL_ACTION_JSON_SCHEMA_STRING } from '../../src/model/action-json-schema';
 import {
   buildInferencePrompt,
   calculateTokensPerSecond,
@@ -131,6 +133,43 @@ describe('Person 1 inference slice', () => {
     expect(prompt).toContain('CLICK: {"type":"CLICK","targetId":"<element id>"}');
     expect(prompt).toContain('NAVIGATE: {"type":"NAVIGATE","url":"<url>"}');
     expect(prompt).toContain('Do not generate version, requestId, or snapshotId.');
+  });
+
+  it('passes an explicitly supplied final prompt to the model unchanged', async () => {
+    enableWebGPU();
+    const createCompletion = vi.fn(async (completionRequest: ChatCompletionRequest) => {
+      expect(completionRequest.messages).toBeDefined();
+      return {
+        choices: [{ message: { content: '{"type":"CLICK","targetId":"e2"}' } }],
+        usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 },
+      };
+    });
+    const runtime = createInferenceWorkerRuntime({
+      createEngine: vi.fn(async () => ({
+        chat: { completions: { create: createCompletion } },
+        interruptGenerate: vi.fn(),
+        unload: vi.fn(),
+      })) as unknown as typeof CreateMLCEngine,
+    });
+
+    const exactPrompt = 'EXACT PROMPT FROM action-prompt.ts';
+    const response = await runtime.handleRequest({ ...request, prompt: exactPrompt });
+
+    expect(response.type).toBe(INFERENCE_MESSAGE_TYPES.RESPONSE);
+    expect(createCompletion).toHaveBeenCalledWith(expect.objectContaining({
+      messages: [
+        expect.objectContaining({ role: 'system' }),
+        { role: 'user', content: exactPrompt },
+      ],
+      response_format: {
+        type: 'json_object',
+        schema: MODEL_ACTION_JSON_SCHEMA_STRING,
+      },
+    }));
+
+    const completionRequest = createCompletion.mock.calls[0]?.[0];
+    expect(typeof completionRequest?.response_format?.schema).toBe('string');
+    expect(() => JSON.parse(completionRequest?.response_format?.schema ?? '')).not.toThrow();
   });
 
   it('parses a valid model action from JSON', () => {

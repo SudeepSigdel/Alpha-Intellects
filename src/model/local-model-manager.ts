@@ -1,0 +1,196 @@
+import type { InferenceProgressMessage } from '../contracts/message-schema';
+import { AEGIS_MODEL_VERSION, AEGIS_MODEL_VRAM_MB } from './webllm-app-config';
+import WebLLMModel from './WebLLMModel';
+
+export type LocalModelStatus =
+  | 'checking'
+  | 'not-downloaded'
+  | 'downloading'
+  | 'initializing'
+  | 'ready'
+  | 'unsupported'
+  | 'error';
+
+export interface LocalModelState {
+  status: LocalModelStatus;
+  progress: number;
+  message: string;
+  modelVersion: string;
+  requiredVramMb: number;
+  error?: string;
+}
+
+type Listener = (state: LocalModelState) => void;
+
+function hasWebGPU(): boolean {
+  return typeof navigator !== 'undefined' && navigator.gpu !== undefined;
+}
+
+
+function describeSetupError(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const candidate = error as { message?: unknown; details?: unknown; code?: unknown };
+    const message = typeof candidate.message === 'string' ? candidate.message : 'Local model setup failed.';
+    const details = typeof candidate.details === 'string' ? candidate.details.trim() : '';
+    const code = typeof candidate.code === 'string' ? candidate.code : '';
+    return [code, message, details].filter((part, index, parts) => part && parts.indexOf(part) === index).join(': ');
+  }
+  return String(error);
+}
+
+function setupRequestId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 100_000)}`;
+}
+
+export class LocalModelManager {
+  private readonly listeners = new Set<Listener>();
+  private readonly model: WebLLMModel;
+  private initialized = false;
+  private preparePromise: Promise<void> | null = null;
+  private state: LocalModelState = {
+    status: 'checking',
+    progress: 0,
+    message: 'Checking local model availability…',
+    modelVersion: AEGIS_MODEL_VERSION,
+    requiredVramMb: AEGIS_MODEL_VRAM_MB,
+  };
+
+  constructor(model?: WebLLMModel) {
+    this.model = model ?? new WebLLMModel({}, { onProgress: (message) => this.handleProgress(message) });
+  }
+
+  getState(): LocalModelState {
+    return this.state;
+  }
+
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    listener(this.state);
+    return () => this.listeners.delete(listener);
+  }
+
+  getModel(): WebLLMModel {
+    return this.model;
+  }
+
+  async check(): Promise<LocalModelState> {
+    if (!hasWebGPU()) {
+      return this.update({
+        status: 'unsupported',
+        progress: 0,
+        message: 'WebGPU is unavailable. AegisWeb cannot run the local model on this browser/device.',
+      });
+    }
+
+    try {
+      await this.ensureInitialized();
+      const cached = await this.model.isModelCached(setupRequestId('model-status'));
+      if (!cached) {
+        return this.update({
+          status: 'not-downloaded',
+          progress: 0,
+          message: 'The local model weights have not been downloaded yet.',
+        });
+      }
+
+      await this.prepare();
+      return this.state;
+    } catch (error) {
+      return this.fail(error);
+    }
+  }
+
+  async prepare(): Promise<void> {
+    if (this.state.status === 'ready') return;
+    if (this.preparePromise) return this.preparePromise;
+    if (!hasWebGPU()) {
+      this.update({
+        status: 'unsupported',
+        progress: 0,
+        message: 'WebGPU is unavailable. AegisWeb cannot run the local model on this browser/device.',
+      });
+      throw new Error(this.state.message);
+    }
+
+    this.preparePromise = (async () => {
+      try {
+        await this.ensureInitialized();
+        this.update({
+          status: 'downloading',
+          progress: Math.max(this.state.progress, 0.01),
+          message: 'Downloading and caching the local model…',
+        });
+        await this.model.prepare(setupRequestId('model-prepare'));
+        this.update({
+          status: 'ready',
+          progress: 1,
+          message: 'Local model is downloaded, initialized, and ready.',
+        });
+        await this.persistReadyMetadata();
+      } catch (error) {
+        this.fail(error);
+        throw error;
+      } finally {
+        this.preparePromise = null;
+      }
+    })();
+
+    return this.preparePromise;
+  }
+
+  private async ensureInitialized(): Promise<void> {
+    if (this.initialized) return;
+    await this.model.initialize();
+    this.initialized = true;
+  }
+
+  private handleProgress(message: InferenceProgressMessage): void {
+    if (message.phase !== 'initializing' && message.phase !== 'loading-model') return;
+    const progress = typeof message.progress === 'number'
+      ? Math.min(1, Math.max(0, message.progress))
+      : this.state.progress;
+    this.update({
+      status: message.phase === 'initializing' ? 'initializing' : 'downloading',
+      progress,
+      message: message.text,
+    });
+  }
+
+  private update(next: Pick<LocalModelState, 'status' | 'progress' | 'message'> & { error?: string }): LocalModelState {
+    this.state = {
+      ...this.state,
+      ...next,
+      error: next.error,
+    };
+    for (const listener of this.listeners) listener(this.state);
+    return this.state;
+  }
+
+  private fail(error: unknown): LocalModelState {
+    const message = describeSetupError(error);
+    return this.update({
+      status: 'error',
+      progress: 0,
+      message: 'Local model setup failed.',
+      error: message,
+    });
+  }
+
+  private async persistReadyMetadata(): Promise<void> {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+    await chrome.storage.local.set({
+      modelInstallation: {
+        modelVersion: AEGIS_MODEL_VERSION,
+        ready: true,
+        verifiedAt: new Date().toISOString(),
+      },
+    });
+  }
+}
+
+let sharedManager: LocalModelManager | null = null;
+
+export function getLocalModelManager(): LocalModelManager {
+  sharedManager ??= new LocalModelManager();
+  return sharedManager;
+}

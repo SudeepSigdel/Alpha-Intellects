@@ -54,7 +54,7 @@ test('connects the UI goal and DOM snapshot to the typed action prompt', async (
   expect(controller.extractDOMSnapshot).toHaveBeenCalledOnce();
   expect(result.status).toBe('ready');
   expect(result.domError).toBeNull();
-  expect(result.request).toEqual({
+  expect(result.request).toMatchObject({
     requestId: 'req-planner-1',
     goal: 'Fill the form and submit it',
     snapshot,
@@ -65,6 +65,7 @@ test('connects the UI goal and DOM snapshot to the typed action prompt', async (
     },
   });
   expect(result.domContext).toBe(domSnapshotToContext(snapshot));
+  expect(result.request?.prompt).toBe(result.prompt);
   expect(result.prompt).toBe(buildInferencePrompt(result.request!));
   expect(result.prompt).toContain('User goal: Fill the form and submit it');
   expect(result.prompt).toContain('[e1] input role=textbox label=Name type=text name=name');
@@ -86,6 +87,8 @@ test('passes an explicit task-context contract into the final prompt', async () 
     task_type: 'form_submission',
     allowed_capabilities: ['CLICK'],
     denied_capabilities: ['TYPE', 'NAVIGATE'],
+    completed_actions: [],
+    blocked_actions: [],
   });
   expect(result.prompt).toContain('"task_type": "form_submission"');
   expect(result.prompt).toContain('"CLICK"');
