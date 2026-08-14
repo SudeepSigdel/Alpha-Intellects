@@ -82,6 +82,7 @@ No OpenAI, Anthropic, Gemini, remote-inference, or cloud-LLM dependency belongs 
 | [Git workflow](docs/10-git-workflow.md) | Branch, commit, review, and integration rules |
 | [Dependency policy](docs/11-dependency-policy.md) | Versioning, audits, and local-first constraints |
 | [Demo plan](docs/12-demo-plan.md) | Hackathon demonstration sequence and metrics |
+| [Person 3 security work plan](docs/13-person-3-security-work-plan.md) | Detailed phased security, capability-gate, adversarial-testing, and integration tasks |
 | [Contributing](CONTRIBUTING.md) | Contributor workflow and quality gates |
 | [Security policy](SECURITY.md) | Security reporting and prohibited design shortcuts |
 
