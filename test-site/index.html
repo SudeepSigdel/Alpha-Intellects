@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Browser Controller Test Site</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Arial, Helvetica, sans-serif;
+        background: #f4f1ea;
+        color: #1f2937;
+      }
+
+      body {
+        margin: 0;
+        background:
+          radial-gradient(circle at top left, rgba(255, 255, 255, 0.9), transparent 40%),
+          linear-gradient(180deg, #f8f3e8 0%, #eef2ff 100%);
+      }
+
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 32px 20px 80px;
+      }
+
+      header {
+        margin-bottom: 24px;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: 2rem;
+        letter-spacing: -0.04em;
+      }
+
+      p {
+        line-height: 1.6;
+      }
+
+      .panel {
+        border: 1px solid rgba(31, 41, 55, 0.12);
+        background: rgba(255, 255, 255, 0.84);
+        border-radius: 18px;
+        padding: 20px;
+        box-shadow: 0 18px 60px rgba(31, 41, 55, 0.08);
+      }
+
+      .field {
+        display: grid;
+        gap: 8px;
+        margin-bottom: 16px;
+      }
+
+      label {
+        font-weight: 700;
+      }
+
+      input,
+      select,
+      button {
+        font: inherit;
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(31, 41, 55, 0.18);
+      }
+
+      button {
+        cursor: pointer;
+        background: #111827;
+        color: #fff;
+        border-color: #111827;
+      }
+
+      button:hover {
+        background: #1f2937;
+      }
+
+      .status {
+        margin-top: 16px;
+        padding: 14px 16px;
+        border-radius: 12px;
+        background: rgba(17, 24, 39, 0.06);
+        min-height: 24px;
+      }
+
+      .spacer {
+        height: 1600px;
+        margin: 32px 0;
+        border-radius: 20px;
+        background:
+          linear-gradient(180deg, rgba(59, 130, 246, 0.08), rgba(16, 185, 129, 0.08)),
+          repeating-linear-gradient(
+            180deg,
+            rgba(31, 41, 55, 0.05) 0,
+            rgba(31, 41, 55, 0.05) 24px,
+            transparent 24px,
+            transparent 48px
+          );
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Browser Controller Test Site</h1>
+        <p>
+          This local page exists to exercise navigation, clicking, typing, selecting, and scrolling
+          through a deterministic browser-controller layer.
+        </p>
+      </header>
+
+      <section class="panel" aria-label="Test form">
+        <div class="field">
+          <label for="name">Name</label>
+          <input id="name" data-browser-target="test-name" type="text" autocomplete="name" />
+        </div>
+
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" data-browser-target="test-email" type="email" autocomplete="email" />
+        </div>
+
+        <div class="field">
+          <label for="country">Country</label>
+          <select id="country" data-browser-target="test-country">
+            <option value="">Select a country</option>
+            <option value="Nepal">Nepal</option>
+            <option value="India">India</option>
+            <option value="USA">USA</option>
+          </select>
+        </div>
+
+        <button data-browser-target="test-button" type="button">Submit</button>
+
+        <div class="status" data-browser-target="test-click-status">Button has not been clicked yet.</div>
+        <div class="status" data-browser-target="submit-result">Waiting for submission.</div>
+      </section>
+
+      <div class="spacer" aria-hidden="true"></div>
+
+      <section class="panel">
+        <h2>Scrollable Content</h2>
+        <p>
+          The tall spacer above gives the page enough height to verify scroll behavior without
+          relying on any external site.
+        </p>
+      </section>
+    </main>
+
+    <script>
+      const nameInput = document.querySelector('[data-browser-target="test-name"]');
+      const emailInput = document.querySelector('[data-browser-target="test-email"]');
+      const countrySelect = document.querySelector('[data-browser-target="test-country"]');
+      const button = document.querySelector('[data-browser-target="test-button"]');
+      const clickStatus = document.querySelector('[data-browser-target="test-click-status"]');
+      const submitResult = document.querySelector('[data-browser-target="submit-result"]');
+
+      let clickCount = 0;
+
+      button.addEventListener('click', () => {
+        clickCount += 1;
+        clickStatus.textContent = `Button clicked ${clickCount} time${clickCount === 1 ? '' : 's'}.`;
+
+        const name = nameInput.value.trim();
+        const email = emailInput.value.trim();
+        const country = countrySelect.value;
+
+        if (name || email || country) {
+          submitResult.textContent = `Submitted: ${name} | ${email} | ${country}`;
+        }
+      });
+    </script>
+  </body>
+</html>
