@@ -46,11 +46,24 @@ export function useAgentActions() {
 
       try {
         console.log('[sidepanel] planning actions for goal:', goal);
-        const actions = await planActions(goal);
+        const { actions, domError } = await planActions(goal);
         console.log('[sidepanel] planner returned', actions.length, 'action(s)');
 
+        const warningEntries: ActionEntry[] = domError
+          ? [
+              {
+                id: `W-${String(entries.length + 1).padStart(3, '0')}`,
+                time: new Date().toLocaleTimeString('en-GB', { hour12: false }),
+                status: 'BLOCKED',
+                action: 'DOM EXTRACTION',
+                capability: 'CONTEXT',
+                note: domError,
+              },
+            ]
+          : [];
+
         if (actions.length === 0) {
-          setEntries([]);
+          setEntries((prev) => [...warningEntries, ...prev]);
           return;
         }
 
@@ -72,7 +85,7 @@ export function useAgentActions() {
         }));
 
         console.log('[sidepanel] built entries:', nextEntries);
-        setEntries((prev) => [...nextEntries, ...prev]);
+        setEntries((prev) => [...warningEntries, ...nextEntries, ...prev]);
       } catch (error) {
         console.log('[sidepanel] run() threw an error:', error);
       } finally {

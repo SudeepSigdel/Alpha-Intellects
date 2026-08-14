@@ -11,6 +11,14 @@ import type { DOMSnapshot } from '../contracts/dom-schema';
 
 const TARGET_ATTRIBUTE = 'data-browser-target';
 
+const MESSAGE_TIMEOUT_MS = 10_000;
+
+const BACKGROUND_DISCONNECTED_MESSAGE =
+  'Background worker is not connected. Reload the unpacked extension and verify the dist build is loaded.';
+
+const NO_RESPONSE_MESSAGE =
+  'The extension did not respond. Make sure the extension is loaded, focus a regular webpage, and try again.';
+
 type TabId = number;
 
 export class ExtensionController {
@@ -83,6 +91,10 @@ export class ExtensionController {
       });
 
       if (!response.ok) {
+        if (response.error === 'No response from content script') {
+          throw new Error('The active tab has no content script. Open a regular webpage in the active tab and try again.');
+        }
+
         throw new Error(response.error ?? 'Unknown DOM extraction failure');
       }
 
@@ -163,9 +175,21 @@ export class ExtensionController {
 
   private async getActiveTabId(): Promise<TabId> {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+
+    // The side panel has its own window context, so the active tab of the
+    // side panel window may not be the webpage the user is looking at.
+    // Fall back to the last focused window when the side panel window is focused.
+    if (tabs.length === 0 || typeof tabs[0]?.id !== 'number') {
+      const fallback = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const fallbackTabId = fallback[0]?.id;
+      if (typeof fallbackTabId === 'number') {
+        return fallbackTabId;
+      }
+    }
+
     const tabId = tabs[0]?.id;
     if (typeof tabId !== 'number') {
-      throw new Error('No active tab found');
+      throw new Error('No active tab found. Focus a regular webpage in the browser window.');
     }
 
     return tabId;
@@ -188,7 +212,7 @@ export class ExtensionController {
     try {
       const response = (await chrome.runtime.sendMessage(request)) as ExecuteScriptResponse | undefined;
       if (!response) {
-        throw new Error('No response from extension runtime');
+        throw new Error(NO_RESPONSE_MESSAGE);
       }
 
       if (!response.ok) {
@@ -199,10 +223,7 @@ export class ExtensionController {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes('Receiving end does not exist')) {
-        throw new Error(
-          'Background worker is not connected. Reload the unpacked extension and verify the dist build is loaded.',
-          { cause: error },
-        );
+        throw new Error(BACKGROUND_DISCONNECTED_MESSAGE, { cause: error });
       }
 
       throw error;
@@ -213,21 +234,23 @@ export class ExtensionController {
     let response: TResponse | undefined;
 
     try {
-      response = (await chrome.runtime.sendMessage(request)) as TResponse | undefined;
+      response = (await Promise.race([
+        chrome.runtime.sendMessage(request),
+        new Promise<undefined>((resolve) => {
+          setTimeout(() => resolve(undefined), MESSAGE_TIMEOUT_MS);
+        }),
+      ])) as TResponse | undefined;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes('Receiving end does not exist')) {
-        throw new Error(
-          'Background worker is not connected. Reload the unpacked extension and verify the dist build is loaded.',
-          { cause: error },
-        );
+        throw new Error(BACKGROUND_DISCONNECTED_MESSAGE, { cause: error });
       }
 
       throw error;
     }
 
     if (!response) {
-      throw new Error('No response from extension runtime');
+      throw new Error(NO_RESPONSE_MESSAGE);
     }
 
     return response;

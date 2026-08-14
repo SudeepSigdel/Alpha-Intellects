@@ -2,7 +2,6 @@ import { ModelError } from './errors';
 import { validateModelRequest } from './Model';
 import type { Model, ModelRequest, ModelResponse, LocalModelConfig } from './types';
 import { createOffscreenInferenceHost, type OffscreenInferenceHost } from '../offscreen/offscreen';
-import type { DOMSnapshot } from '../contracts/dom-schema';
 
 type HostFactory = () => OffscreenInferenceHost;
 
@@ -33,15 +32,11 @@ export class WebLLMModel implements Model {
       throw new ModelError('MODEL_NOT_INITIALIZED', 'The WebLLM model must be initialized before generation');
     }
 
-    const requestId = `webllm-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+    if (!request.snapshot) {
+      throw new ModelError('INVALID_REQUEST', 'WebLLM generation requires a DOM snapshot in the model request');
+    }
 
-    // Construct a minimal DOM snapshot so the existing offscreen worker can run.
-    const snapshot: DOMSnapshot = {
-      snapshotId: requestId,
-      url: '',
-      title: '',
-      elements: [],
-    };
+    const requestId = `webllm-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 
     const taskContext = typeof request.context === 'string' && request.context.trim().length > 0
       ? { description: request.context }
@@ -51,7 +46,7 @@ export class WebLLMModel implements Model {
       const response = await this.host.requestInference({
         requestId,
         goal: request.task,
-        snapshot,
+        snapshot: request.snapshot,
         taskContext,
       });
 

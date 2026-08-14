@@ -19,8 +19,8 @@
     "npm": ">=11.0.0"
   },
   "dependencies": {
-    "@mlc-ai/web-llm": "^0.2.84",
     "@huggingface/transformers": "^4.2.0",
+    "@mlc-ai/web-llm": "^0.2.84",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },
@@ -33,6 +33,7 @@
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.0.5",
     "@vitest/coverage-v8": "^4.1.10",
+    "esbuild": "^0.28.2",
     "eslint": "^10.8.1",
     "globals": "^17.11.0",
     "playwright": "^1.62.1",

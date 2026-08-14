@@ -1,6 +1,16 @@
 import { expect, test } from 'vitest';
 
 import { LocalTransformersModel, ModelError, MockModel, validateModelRequest } from '../src/model';
+import type { DOMSnapshot } from '../src/contracts/dom-schema';
+
+const requestSnapshot: DOMSnapshot = {
+  snapshotId: 's1',
+  url: 'https://example.test/',
+  title: 'Example',
+  elements: [
+    { id: 'e1', tag: 'input', label: 'Email', type: 'email', name: 'email' },
+  ],
+};
 
 test('model interface accepts a request', () => {
   expect(() => validateModelRequest({ task: 'Return the number 4.' })).not.toThrow();
@@ -95,5 +105,38 @@ test('local runtime rejects generation before initialization', async () => {
 
   await expect(model.generate({ task: 'Hello' })).rejects.toMatchObject({
     code: 'MODEL_NOT_INITIALIZED',
+  });
+});
+
+test('local transformers remains compatible when a request carries a snapshot', async () => {
+  const model = new LocalTransformersModel(
+    {},
+    async () => async () => 'generated text',
+  );
+
+  await model.initialize();
+
+  const response = await model.generate({
+    task: 'Fill the email',
+    context: 'PAGE context',
+    snapshot: requestSnapshot,
+  });
+
+  expect(response.text).toBe('generated text');
+  await model.dispose();
+});
+
+test('mock model remains compatible when a request carries a snapshot', async () => {
+  const model = new MockModel();
+
+  await model.initialize();
+  const response = await model.generate({
+    task: 'Return the number 4.',
+    context: 'PAGE context',
+    snapshot: requestSnapshot,
+  });
+
+  expect(response).toEqual({
+    text: 'Mock response 1: Return the number 4.',
   });
 });

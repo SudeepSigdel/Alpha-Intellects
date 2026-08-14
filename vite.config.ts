@@ -26,8 +26,35 @@ function extensionEntryRoot(): Plugin {
   };
 }
 
+function contentScriptWrapper(): Plugin {
+  return {
+    name: 'aegisweb-content-script-wrapper',
+    closeBundle() {
+      const moduleEntry = resolve('dist', 'content-script.js');
+      const moduleBundle = resolve('dist', 'content-script.module.js');
+
+      if (!existsSync(moduleEntry)) {
+        console.error(`[aegisweb] expected content-script bundle not found: ${moduleEntry}`);
+        return;
+      }
+
+      const moduleSource = readFileSync(moduleEntry, 'utf8');
+      const wrapper = [
+        'import(chrome.runtime.getURL("./content-script.module.js")).catch((error) => {',
+        '  console.error("Failed to load content-script module", error);',
+        '});',
+        '',
+      ].join('\n');
+
+      writeFileSync(moduleBundle, moduleSource);
+      writeFileSync(moduleEntry, wrapper);
+      console.log('[aegisweb] emitted classic content-script wrapper at dist/content-script.js');
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), extensionEntryRoot()],
+  plugins: [react(), contentScriptWrapper(), extensionEntryRoot()],
   base: './',
   resolve: {
     alias: {
@@ -39,7 +66,6 @@ export default defineConfig({
       input: {
         // Preserve existing offscreen entry used by Person 1 runtime
         offscreen: resolve(__dirname, 'src/offscreen/offscreen.html'),
-        // D3 / main entries
         'content-script': resolve(__dirname, 'src/content/content-script.ts'),
         sidepanel: 'src/sidepanel/index.html',
         background: 'src/background/service-worker.ts',

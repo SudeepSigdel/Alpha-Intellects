@@ -1,17 +1,35 @@
 import type { BrowserAction } from '../browser/types';
+import { domSnapshotToContext } from '../model/DOMContextAdapter';
+import { ExtensionController } from '../sidepanel/ExtensionController';
 
 export type AgentAction = BrowserAction & {
   reasoning: string;
 };
 
-export async function planActions(goal: string): Promise<AgentAction[]> {
+export interface PlanningResult {
+  actions: AgentAction[];
+  domError: string | null;
+}
+
+export async function planActions(goal: string): Promise<PlanningResult> {
   console.log('[planner] received goal:', goal);
 
   const normalized = goal.trim();
 
   if (!normalized) {
     console.log('[planner] goal is empty, returning no actions');
-    return [];
+    return { actions: [], domError: null };
+  }
+
+  let domError: string | null = null;
+  try {
+    const controller = new ExtensionController();
+    const snapshot = await controller.extractDOMSnapshot();
+    console.log('[planner] extracted DOM snapshot:', snapshot);
+    console.log('[planner] DOM context:\n' + domSnapshotToContext(snapshot));
+  } catch (error) {
+    domError = error instanceof Error ? error.message : 'Unknown DOM extraction failure';
+    console.log('[planner] DOM extraction failed:', domError);
   }
 
   const actions: AgentAction[] = [
@@ -41,5 +59,5 @@ export async function planActions(goal: string): Promise<AgentAction[]> {
   ];
 
   console.log('[planner] planned actions:', actions);
-  return actions;
+  return { actions, domError };
 }

@@ -7,6 +7,8 @@ import {
   type BackgroundHealthCheckResponse,
 } from '../contracts/extension-message-schema';
 
+const CONTENT_SCRIPT_FILE = 'content-script.js';
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel
     .setPanelBehavior({ openPanelOnActionClick: true })
@@ -17,6 +19,69 @@ chrome.runtime.onInstalled.addListener(() => {
 
 function escapeAttributeValue(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function isMissingReceivingEndError(error: unknown): boolean {
+  return error instanceof Error && error.message.includes('Receiving end does not exist');
+}
+
+async function ensureContentScriptInjected(tabId: number): Promise<void> {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: [CONTENT_SCRIPT_FILE],
+  });
+}
+
+async function requestDomSnapshot(tabId: number): Promise<ExtractDomResponse> {
+  try {
+    const response = (await chrome.tabs.sendMessage(tabId, {
+      type: EXTENSION_MESSAGE_TYPES.EXTRACT_DOM,
+      tabId,
+    })) as ExtractDomResponse | undefined;
+
+    if (!response) {
+      return { ok: false, error: 'No response from content script' };
+    }
+
+    return response;
+  } catch (error) {
+    if (isMissingReceivingEndError(error)) {
+      try {
+        await ensureContentScriptInjected(tabId);
+      } catch {
+        return {
+          ok: false,
+          error: 'The active tab has no content script and could not be injected. Reload a regular webpage and try again.',
+        };
+      }
+
+      try {
+        const retryResponse = (await chrome.tabs.sendMessage(tabId, {
+          type: EXTENSION_MESSAGE_TYPES.EXTRACT_DOM,
+          tabId,
+        })) as ExtractDomResponse | undefined;
+
+        if (!retryResponse) {
+          return { ok: false, error: 'No response from content script' };
+        }
+
+        return retryResponse;
+      } catch (retryError) {
+        if (isMissingReceivingEndError(retryError)) {
+          return {
+            ok: false,
+            error: 'The active tab has no content script. Reload a regular webpage and try again.',
+          };
+        }
+
+        const messageText = retryError instanceof Error ? retryError.message : 'Unknown extraction error';
+        return { ok: false, error: messageText };
+      }
+    }
+
+    const messageText = error instanceof Error ? error.message : 'Unknown extraction error';
+    return { ok: false, error: messageText };
+  }
 }
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
@@ -43,17 +108,7 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
           return;
         }
 
-        const response = (await chrome.tabs.sendMessage(tabId, {
-          type: EXTENSION_MESSAGE_TYPES.EXTRACT_DOM,
-          tabId,
-        })) as ExtractDomResponse | undefined;
-
-        if (!response) {
-          sendResponse({ ok: false, error: 'No response from content script' } satisfies ExtractDomResponse);
-          return;
-        }
-
-        sendResponse(response);
+        sendResponse(await requestDomSnapshot(tabId));
       } catch (error) {
         const messageText = error instanceof Error ? error.message : 'Unknown extraction error';
         sendResponse({ ok: false, error: messageText } satisfies ExtractDomResponse);
