@@ -4,7 +4,7 @@ type ActionStatus = 'PROPOSED' | 'APPROVED' | 'BLOCKED';
 
 type Capability = string;
 
-type ActionEntry = {
+export type ActionEntry = {
   id: string;
   time: string;
   status: ActionStatus;
@@ -17,32 +17,9 @@ const ALLOWED_CAPABILITIES: Capability[] = ['CLICK', 'TYPE', 'SELECT', 'SCROLL',
 
 const RESTRICTED_CAPABILITIES: Capability[] = ['UPLOAD', 'PAYMENT', 'SEND_EMAIL', 'FILE_READ'];
 
-const ACTIONS: ActionEntry[] = [
-  {
-    id: 'A-012',
-    time: '14:02:11',
-    status: 'PROPOSED',
-    action: 'TYPE "Codefest Nepal" into #search',
-    capability: 'TYPE',
-    note: 'Waiting for approval.',
-  },
-  {
-    id: 'A-013',
-    time: '14:02:12',
-    status: 'APPROVED',
-    action: 'CLICK #search-button',
-    capability: 'CLICK',
-    note: 'Deterministic gate passed.',
-  },
-  {
-    id: 'A-014',
-    time: '14:02:13',
-    status: 'BLOCKED',
-    action: 'FILE_READ /etc/passwd',
-    capability: 'FILE_READ',
-    note: 'Capability not granted.',
-  },
-];
+import { useState } from 'react';
+
+import { useAgentActions } from './useAgentActions';
 
 const STATUS_STYLES: Record<ActionStatus, { badge: string; dot: string }> = {
   PROPOSED: {
@@ -69,6 +46,9 @@ function StatusDot({ color }: { color: string }) {
 }
 
 function App() {
+  const [goal, setGoal] = useState('');
+  const { entries, busy, run, clear } = useAgentActions();
+
   return (
     <div className="flex min-h-full flex-col bg-zinc-950 text-zinc-100">
       <header className="border-b border-zinc-800 px-4 py-3">
@@ -93,14 +73,18 @@ function App() {
             id="goal"
             type="text"
             placeholder="What should I do?"
+            value={goal}
+            onChange={(event) => setGoal(event.target.value)}
             className="mt-2 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40"
           />
           <p className="mt-2 text-xs text-zinc-500">Try: search Codefest Nepal on Bing</p>
           <button
             type="button"
-            className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-emerald-400 px-3 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/40"
+            onClick={() => void run(goal)}
+            disabled={busy}
+            className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-emerald-400 px-3 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/40 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
           >
-            Run
+            {busy ? 'Running…' : 'Run'}
           </button>
         </section>
 
@@ -141,6 +125,7 @@ function App() {
             <h2 className="text-sm font-medium text-zinc-200">Activity</h2>
             <button
               type="button"
+              onClick={clear}
               className="text-xs text-zinc-400 transition hover:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-zinc-600 rounded"
             >
               Clear
@@ -148,33 +133,39 @@ function App() {
           </div>
 
           <ul className="mt-2 space-y-2">
-            {ACTIONS.map((entry) => {
-              const styles = STATUS_STYLES[entry.status];
-              return (
-                <li
-                  key={entry.id}
-                  className="rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] text-zinc-500">{entry.id}</span>
-                    <span className="font-mono text-[11px] text-zinc-500">{entry.time}</span>
-                    <span
-                      className={`ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${styles.badge}`}
-                    >
-                      <StatusDot color={styles.dot} />
-                      {entry.status}
-                    </span>
-                  </div>
-                  <p className="mt-1.5 font-mono text-xs text-zinc-200">{entry.action}</p>
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
-                      {entry.capability}
-                    </span>
-                    <span className="text-[11px] text-zinc-500">{entry.note}</span>
-                  </div>
-                </li>
-              );
-            })}
+            {entries.length === 0 ? (
+              <li className="rounded-md border border-dashed border-zinc-700 bg-zinc-950 px-3 py-4 text-sm text-zinc-500">
+                No actions yet — enter a task goal and press Run.
+              </li>
+            ) : (
+              entries.map((entry) => {
+                const styles = STATUS_STYLES[entry.status];
+                return (
+                  <li
+                    key={entry.id}
+                    className="rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[11px] text-zinc-500">{entry.id}</span>
+                      <span className="font-mono text-[11px] text-zinc-500">{entry.time}</span>
+                      <span
+                        className={`ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${styles.badge}`}
+                      >
+                        <StatusDot color={styles.dot} />
+                        {entry.status}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 font-mono text-xs text-zinc-200">{entry.action}</p>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
+                        {entry.capability}
+                      </span>
+                      <span className="text-[11px] text-zinc-500">{entry.note}</span>
+                    </div>
+                  </li>
+                );
+              })
+            )}
           </ul>
         </section>
 
