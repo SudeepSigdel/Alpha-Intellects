@@ -115,7 +115,10 @@ export function useAgentActions() {
 
         setPrompt(plan.prompt);
 
-        if (formWorkflow && getFormFillCandidates(plan.request.snapshot, completedTargetIds).length === 0) {
+        const formCandidates = formWorkflow
+          ? getFormFillCandidates(plan.request.snapshot, completedTargetIds)
+          : [];
+        if (formWorkflow && formCandidates.length === 0) {
           workflowComplete = true;
           setEntries((previous) => [
             {
@@ -131,30 +134,50 @@ export function useAgentActions() {
           break;
         }
 
-        const inference = await inferPlannedAction(plan);
-        let proposal = inference.proposal;
+        let proposal: ActionProposal;
+        let inferenceLatencyMs: number | undefined;
         let resolutionNote = '';
 
-        if (formWorkflow) {
-          const resolution = resolveFormAction(inference.modelAction, plan.request.snapshot, completedTargetIds);
-          if (!resolution.action) {
-            workflowComplete = true;
-            break;
+        try {
+          const inference = await inferPlannedAction(plan);
+          inferenceLatencyMs = inference.latencyMs;
+          proposal = inference.proposal;
+
+          if (formWorkflow) {
+            const resolution = resolveFormAction(inference.modelAction, plan.request.snapshot, completedTargetIds);
+            if (!resolution.action) {
+              workflowComplete = true;
+              break;
+            }
+
+            proposal = createActionProposal(
+              resolution.action,
+              plan.request.requestId,
+              plan.request.snapshot.snapshotId,
+            );
+            resolutionNote = resolution.source === 'fallback' ? ` · Planner guard: ${resolution.reason}` : '';
+            if (resolution.source === 'fallback') {
+              console.log('[sidepanel] replaced non-progressing form proposal:', {
+                modelAction: inference.modelAction,
+                replacement: resolution.action,
+                reason: resolution.reason,
+              });
+            }
           }
+        } catch (error) {
+          if (!formWorkflow || !formCandidates[0]) throw error;
 
           proposal = createActionProposal(
-            resolution.action,
+            formCandidates[0],
             plan.request.requestId,
             plan.request.snapshot.snapshotId,
           );
-          resolutionNote = resolution.source === 'fallback' ? ` · Planner guard: ${resolution.reason}` : '';
-          if (resolution.source === 'fallback') {
-            console.log('[sidepanel] replaced non-progressing form proposal:', {
-              modelAction: inference.modelAction,
-              replacement: resolution.action,
-              reason: resolution.reason,
-            });
-          }
+          const message = error instanceof Error ? error.message : String(error);
+          resolutionNote = ` · Planner guard recovered from local-model output failure: ${message}`;
+          console.log('[sidepanel] local model failed during a form step; using guarded fallback:', {
+            error,
+            replacement: formCandidates[0],
+          });
         }
 
         const signature = proposalSignature(proposal);
@@ -208,7 +231,7 @@ export function useAgentActions() {
             action: formattedAction,
             capability: proposal.type,
             note: `Executed after contract and security validation · snapshot ${proposal.snapshotId}${
-              inference.latencyMs === undefined ? '' : ` · ${Math.round(inference.latencyMs)} ms inference`
+              inferenceLatencyMs === undefined ? '' : ` · ${Math.round(inferenceLatencyMs)} ms inference`
             }${resolutionNote}`,
           },
           ...previous,
