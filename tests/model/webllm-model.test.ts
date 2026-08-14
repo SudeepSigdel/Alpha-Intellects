@@ -1,18 +1,20 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import WebLLMModel from '../../src/model/WebLLMModel';
 import type { OffscreenInferenceHost } from '../../src/offscreen/offscreen';
 import type { InferenceResponseMessage } from '../../src/contracts/message-schema';
+import { ModelError } from '../../src/model/errors';
 
 function makeMockHost(response: Partial<InferenceResponseMessage>): OffscreenInferenceHost {
+  const proposedAction = response.proposedAction ?? { action: 'CLICK', target_id: 'btn' };
+  const metrics = response.metrics ?? { modelId: 'person1', inferenceMs: 10 };
+
   return {
-    requestInference: async () => {
-      return {
-        type: 'inference/response',
-        requestId: 'r1',
-        proposedAction: (response as any).proposedAction ?? { action: 'CLICK', target_id: 'btn' },
-        metrics: (response as any).metrics ?? { modelId: 'person1', inferenceMs: 10 },
-      } as InferenceResponseMessage;
-    },
+    requestInference: async () => ({
+      type: 'inference/response',
+      requestId: 'r1',
+      proposedAction,
+      metrics,
+    } as InferenceResponseMessage),
     cancelInference: vi.fn(),
     dispose: vi.fn(),
     getWorker: () => ({} as Worker),
@@ -34,6 +36,25 @@ describe('WebLLMModel adapter', () => {
     await model.dispose();
   });
 
+  it('initialize is idempotent and hostFactory called once', async () => {
+    const createSpy = vi.fn().mockImplementation(() => makeMockHost({}));
+    const model = new WebLLMModel({}, { hostFactory: createSpy });
+
+    await model.initialize();
+    await model.initialize();
+
+    expect(createSpy).toHaveBeenCalledTimes(1);
+
+    await model.dispose();
+  });
+
+  it('initialization failure maps to ModelError', async () => {
+    const failingFactory = () => { throw new Error('init failed'); };
+    const model = new WebLLMModel({}, { hostFactory: failingFactory });
+
+    await expect(model.initialize()).rejects.toBeInstanceOf(ModelError);
+  });
+
   it('throws generate before initialize', async () => {
     const mockHost = makeMockHost({});
     const model = new WebLLMModel({}, { hostFactory: () => mockHost });
@@ -42,7 +63,6 @@ describe('WebLLMModel adapter', () => {
   });
 
   it('reuses the initialized host for multiple generate calls', async () => {
-    const mockHost = makeMockHost({});
     const requestSpy = vi.fn().mockImplementation(async () => {
       return {
         type: 'inference/response',
@@ -76,5 +96,35 @@ describe('WebLLMModel adapter', () => {
 
     await expect(model.generate({ task: '' })).rejects.toThrow();
     await model.dispose();
+  });
+
+  it('inference failure maps to ModelError and no fallback', async () => {
+    const requestSpy = vi.fn().mockRejectedValue(new Error('worker failed'));
+
+    const host: OffscreenInferenceHost = {
+      requestInference: requestSpy,
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+
+    const model = new WebLLMModel({}, { hostFactory: () => host });
+    await model.initialize();
+
+    await expect(model.generate({ task: 'something' })).rejects.toBeInstanceOf(ModelError);
+    // Ensure our mock host was called and no other network code executed.
+    expect(requestSpy).toHaveBeenCalledTimes(1);
+
+    await model.dispose();
+  });
+
+  it('dispose clears state and generate after dispose throws MODEL_NOT_INITIALIZED', async () => {
+    const host = makeMockHost({});
+    const model = new WebLLMModel({}, { hostFactory: () => host });
+
+    await model.initialize();
+    await model.dispose();
+
+    await expect(model.generate({ task: 'after dispose' })).rejects.toBeInstanceOf(ModelError);
   });
 });
