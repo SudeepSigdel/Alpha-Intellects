@@ -2,5 +2,15 @@
   "manifest_version": 3,
   "name": "AegisWeb — Zero-Trust Local Browser Agent",
   "version": "0.1.0",
-  "description": "A privacy-preserving, local-first browser workflow agent."
+  "description": "A privacy-preserving, local-first browser workflow agent.",
+  "action": {
+    "default_title": "Open AegisWeb"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["sidePanel"]
 }
