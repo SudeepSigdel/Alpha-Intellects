@@ -107,6 +107,7 @@ test('builds a valid model request from a snapshot', () => {
   expect(request).toEqual({
     task: 'Fill out the registration form',
     context: domSnapshotToContext(baseSnapshot),
+    snapshot: baseSnapshot,
   });
   expect(() => validateModelRequest(request)).not.toThrow();
 });

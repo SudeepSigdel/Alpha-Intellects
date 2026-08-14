@@ -1,6 +1,9 @@
+import type { DOMSnapshot } from '../contracts/dom-schema';
+
 export interface ModelRequest {
   task: string;
   context?: string;
+  snapshot?: DOMSnapshot;
 }
 
 export interface ModelUsage {

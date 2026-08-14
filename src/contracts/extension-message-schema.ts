@@ -1,0 +1,76 @@
+import type { DOMSnapshot } from './dom-schema';
+
+export const EXTENSION_MESSAGE_TYPES = {
+  HEALTH_CHECK: 'HEALTH_CHECK',
+  EXECUTE_SCRIPT: 'AEGIS_EXECUTE_SCRIPT',
+  EXTRACT_DOM: 'EXTRACT_DOM',
+} as const;
+
+export type ExtensionMessageType =
+  (typeof EXTENSION_MESSAGE_TYPES)[keyof typeof EXTENSION_MESSAGE_TYPES];
+
+export type ExecuteScriptOperation =
+  | {
+      op: 'SCROLL';
+      deltaY: number;
+    }
+  | {
+      op: 'HAS_TARGET';
+      attributeName: string;
+      targetValue: string;
+    }
+  | {
+      op: 'RUN_TARGET_ACTION';
+      attributeName: string;
+      targetValue: string;
+      mode: 'CLICK' | 'TYPE' | 'SELECT';
+      payload: string | null;
+    };
+
+export interface ExecuteScriptRequest {
+  type: typeof EXTENSION_MESSAGE_TYPES.EXECUTE_SCRIPT;
+  tabId: number;
+  operation: ExecuteScriptOperation;
+}
+
+export interface ExecuteScriptResponse {
+  ok: boolean;
+  result?: unknown;
+  error?: string;
+}
+
+export interface HealthCheckRequest {
+  type: typeof EXTENSION_MESSAGE_TYPES.HEALTH_CHECK;
+}
+
+export interface BackgroundHealthCheckResponse {
+  ok: true;
+  context: 'background';
+  healthy: true;
+}
+
+export interface ContentScriptHealthCheckResponse {
+  ok: true;
+  context: 'content-script';
+  healthy: true;
+  url: string;
+}
+
+export interface ExtractDomRequest {
+  type: typeof EXTENSION_MESSAGE_TYPES.EXTRACT_DOM;
+  tabId: number;
+}
+
+export interface ExtractDomSuccessResponse {
+  ok: true;
+  snapshot: DOMSnapshot;
+}
+
+export interface ExtractDomFailureResponse {
+  ok: false;
+  error: string;
+}
+
+export type ExtractDomResponse = ExtractDomSuccessResponse | ExtractDomFailureResponse;
+
+export type ContentScriptMessage = HealthCheckRequest | ExtractDomRequest;

@@ -1,3 +1,12 @@
+import {
+  EXTENSION_MESSAGE_TYPES,
+  type ExecuteScriptRequest,
+  type ExtractDomRequest,
+  type ExtractDomResponse,
+  type HealthCheckRequest,
+  type BackgroundHealthCheckResponse,
+} from '../contracts/extension-message-schema';
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel
     .setPanelBehavior({ openPanelOnActionClick: true })
@@ -6,39 +15,55 @@ chrome.runtime.onInstalled.addListener(() => {
     });
 });
 
-const EXECUTE_SCRIPT_MESSAGE = 'AEGIS_EXECUTE_SCRIPT';
-
-type ExecuteScriptOperation =
-  | {
-      op: 'SCROLL';
-      deltaY: number;
-    }
-  | {
-      op: 'HAS_TARGET';
-      attributeName: string;
-      targetValue: string;
-    }
-  | {
-      op: 'RUN_TARGET_ACTION';
-      attributeName: string;
-      targetValue: string;
-      mode: 'CLICK' | 'TYPE' | 'SELECT';
-      payload: string | null;
-    };
-
-interface ExecuteScriptRequest {
-  type: typeof EXECUTE_SCRIPT_MESSAGE;
-  tabId: number;
-  operation: ExecuteScriptOperation;
-}
-
 function escapeAttributeValue(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
   const request = message as Partial<ExecuteScriptRequest>;
-  if (request?.type !== EXECUTE_SCRIPT_MESSAGE) {
+  const extractRequest = message as Partial<ExtractDomRequest>;
+  const healthCheckRequest = message as Partial<HealthCheckRequest>;
+
+  if (healthCheckRequest?.type === EXTENSION_MESSAGE_TYPES.HEALTH_CHECK) {
+    const response: BackgroundHealthCheckResponse = {
+      ok: true,
+      context: 'background',
+      healthy: true,
+    };
+    sendResponse(response);
+    return true;
+  }
+
+  if (extractRequest?.type === EXTENSION_MESSAGE_TYPES.EXTRACT_DOM) {
+    void (async () => {
+      try {
+        const tabId = extractRequest.tabId;
+        if (typeof tabId !== 'number') {
+          sendResponse({ ok: false, error: 'Invalid extraction request' } satisfies ExtractDomResponse);
+          return;
+        }
+
+        const response = (await chrome.tabs.sendMessage(tabId, {
+          type: EXTENSION_MESSAGE_TYPES.EXTRACT_DOM,
+          tabId,
+        })) as ExtractDomResponse | undefined;
+
+        if (!response) {
+          sendResponse({ ok: false, error: 'No response from content script' } satisfies ExtractDomResponse);
+          return;
+        }
+
+        sendResponse(response);
+      } catch (error) {
+        const messageText = error instanceof Error ? error.message : 'Unknown extraction error';
+        sendResponse({ ok: false, error: messageText } satisfies ExtractDomResponse);
+      }
+    })();
+
+    return true;
+  }
+
+  if (request?.type !== EXTENSION_MESSAGE_TYPES.EXECUTE_SCRIPT) {
     return;
   }
 

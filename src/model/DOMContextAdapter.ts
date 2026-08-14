@@ -91,5 +91,6 @@ export function buildModelRequest(task: string, snapshot: DOMSnapshot): ModelReq
   return {
     task,
     context: domSnapshotToContext(snapshot),
+    snapshot,
   };
 }
