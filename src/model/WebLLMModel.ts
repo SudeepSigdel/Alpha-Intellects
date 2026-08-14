@@ -63,8 +63,8 @@ export class WebLLMModel implements Model {
 
       const latencyMs = response.metrics?.inferenceMs;
 
-      // Return the structured proposedAction as text (smallest change to D3 API)
-      const text = JSON.stringify(response.proposedAction);
+      // Return the structured model action as text to preserve the generic Model contract.
+      const text = JSON.stringify(response.modelAction);
 
       return {
         text,

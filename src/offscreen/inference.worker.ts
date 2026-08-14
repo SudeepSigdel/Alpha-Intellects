@@ -207,7 +207,7 @@ async function executeInferenceRequest(
       messages: [
         {
           role: 'system',
-          content: 'Return only a single JSON object describing one proposed browser action.',
+          content: 'Return only a single JSON object. Do not include markdown or explanations.',
         },
         {
           role: 'user',
@@ -245,7 +245,7 @@ async function executeInferenceRequest(
       throw new MalformedModelOutputError('Model output was empty.');
     }
 
-    const proposedAction = parseProposedAction(rawOutput);
+    const modelAction = parseProposedAction(rawOutput);
     const inferenceMs = now() - requestStartMs;
     const metrics = toInferenceMetrics(completion, inferenceMs);
 
@@ -260,7 +260,7 @@ async function executeInferenceRequest(
       ),
     );
 
-    return createInferenceResponseMessage(request.requestId, proposedAction, metrics);
+    return createInferenceResponseMessage(request.requestId, modelAction, metrics);
   } catch (error) {
     if (activeRequest?.requestId === request.requestId && activeRequest.cancelRequested) {
       void engine.interruptGenerate();

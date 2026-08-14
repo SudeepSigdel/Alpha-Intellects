@@ -54,7 +54,7 @@ export class InferenceCancelledError extends AegisError {
 
 export class MalformedModelOutputError extends AegisError {
   constructor(details?: string) {
-    super('MALFORMED_MODEL_OUTPUT', 'Model output could not be parsed into a ProposedAction.', details);
+    super('MALFORMED_MODEL_OUTPUT', 'Model output could not be parsed into a ModelAction.', details);
     this.name = 'MalformedModelOutputError';
   }
 }

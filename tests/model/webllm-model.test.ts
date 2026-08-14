@@ -5,14 +5,14 @@ import type { InferenceResponseMessage } from '../../src/contracts/message-schem
 import { ModelError } from '../../src/model/errors';
 
 function makeMockHost(response: Partial<InferenceResponseMessage>): OffscreenInferenceHost {
-  const proposedAction = response.proposedAction ?? { action: 'CLICK', target_id: 'btn' };
+  const modelAction = response.modelAction ?? { type: 'CLICK', targetId: 'btn' };
   const metrics = response.metrics ?? { modelId: 'person1', inferenceMs: 10 };
 
   return {
     requestInference: async () => ({
       type: 'inference/response',
       requestId: 'r1',
-      proposedAction,
+      modelAction,
       metrics,
     } as InferenceResponseMessage),
     cancelInference: vi.fn(),
@@ -67,7 +67,7 @@ describe('WebLLMModel adapter', () => {
       return {
         type: 'inference/response',
         requestId: 'r1',
-        proposedAction: { action: 'CLICK', target_id: 'btn' },
+        modelAction: { type: 'CLICK', targetId: 'btn' },
         metrics: { modelId: 'person1', inferenceMs: 5 },
       } as InferenceResponseMessage;
     });

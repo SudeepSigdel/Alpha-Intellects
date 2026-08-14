@@ -1,5 +1,7 @@
 export { LocalTransformersModel } from './LocalTransformersModel';
 export { buildModelRequest, domSnapshotToContext } from './DOMContextAdapter';
+export { createActionProposal, parseModelAction, validateModelAction } from './action-contract';
+export { buildInferencePrompt } from './action-prompt';
 export { ModelError, isModelError } from './errors';
 export { MockModel } from './MockModel';
 export { readLocalModelConfigFromEnv } from './config';
