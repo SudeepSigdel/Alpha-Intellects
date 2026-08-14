@@ -1,3 +1,7 @@
+import type { DOMElement, DOMOption, DOMSnapshot } from '../contracts/dom-schema';
+
+export type { DOMElement, DOMOption, DOMSnapshot };
+
 export type BrowserActionKind =
   | 'CLICK'
   | 'TYPE'
@@ -80,11 +84,6 @@ export const INTERACTIVE_DOM_ID_ATTRIBUTE = 'data-browser-interactive-id';
 
 export type InteractiveDOMTag = 'input' | 'button' | 'select' | 'textarea' | 'a';
 
-export interface InteractiveDOMElementDescriptor {
-  id: string;
-  tag: InteractiveDOMTag;
-}
+export type InteractiveDOMElementDescriptor = DOMElement;
 
-export interface InteractiveDOMSnapshot {
-  elements: InteractiveDOMElementDescriptor[];
-}
+export type InteractiveDOMSnapshot = DOMSnapshot;

@@ -2,7 +2,7 @@ import { ModelError } from './errors';
 import { validateModelRequest } from './Model';
 import type { Model, ModelRequest, ModelResponse, LocalModelConfig } from './types';
 import { createOffscreenInferenceHost, type OffscreenInferenceHost } from '../offscreen/offscreen';
-import type { DOMSchema } from '../contracts/dom-schema';
+import type { DOMSnapshot } from '../contracts/dom-schema';
 
 type HostFactory = () => OffscreenInferenceHost;
 
@@ -36,10 +36,11 @@ export class WebLLMModel implements Model {
     const requestId = `webllm-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 
     // Construct a minimal DOM snapshot so the existing offscreen worker can run.
-    const snapshot: DOMSchema = {
+    const snapshot: DOMSnapshot = {
+      snapshotId: requestId,
+      url: '',
+      title: '',
       elements: [],
-      page_title: '',
-      page_url: '',
     };
 
     const taskContext = typeof request.context === 'string' && request.context.trim().length > 0

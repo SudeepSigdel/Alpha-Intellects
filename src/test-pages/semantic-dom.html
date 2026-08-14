@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Semantic DOM Fixture</title>
+    <style>
+      body {
+        font-family: Arial, Helvetica, sans-serif;
+        margin: 0;
+        padding: 32px;
+        background: #f7f7fb;
+        color: #1f2937;
+      }
+
+      .panel {
+        max-width: 680px;
+        padding: 24px;
+        border-radius: 20px;
+        background: #ffffff;
+        border: 1px solid rgba(31, 41, 55, 0.12);
+      }
+
+      .field {
+        display: grid;
+        gap: 8px;
+        margin-bottom: 16px;
+      }
+
+      label {
+        font-weight: 700;
+      }
+
+      input,
+      textarea,
+      select,
+      button,
+      a {
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="panel">
+      <h1>Login</h1>
+
+      <div class="field">
+        <label for="semantic-email">Email address</label>
+        <input
+          id="semantic-email"
+          data-browser-target="semantic-email"
+          type="email"
+          name="email"
+          placeholder="you@example.com"
+          value="prefilled@example.com"
+        />
+      </div>
+
+      <div class="field">
+        <label for="semantic-password">Password</label>
+        <input
+          id="semantic-password"
+          data-browser-target="semantic-password"
+          type="password"
+          name="password"
+          placeholder="Enter your password"
+          value="super-secret-password"
+        />
+      </div>
+
+      <div class="field">
+        <label for="semantic-notes">Notes</label>
+        <textarea
+          id="semantic-notes"
+          data-browser-target="semantic-notes"
+          name="notes"
+          placeholder="Add a short note"
+        >Remember to keep this private.</textarea>
+      </div>
+
+      <div class="field">
+        <label for="semantic-country">Country</label>
+        <select id="semantic-country" data-browser-target="semantic-country" name="country">
+          <option value="">Select a country</option>
+          <option value="np" selected>Nepal</option>
+          <option value="in">India</option>
+          <option value="us">USA</option>
+        </select>
+      </div>
+
+      <label class="field">
+        <input
+          id="semantic-remember"
+          data-browser-target="semantic-remember"
+          type="checkbox"
+          name="remember"
+          checked
+        />
+        Remember me
+      </label>
+
+      <button data-browser-target="semantic-submit" type="button">Sign in</button>
+      <button
+        data-browser-target="semantic-search"
+        type="button"
+        aria-label="Search"
+      ></button>
+      <button
+        data-browser-target="semantic-disabled"
+        type="button"
+        disabled
+      >
+        Disabled control
+      </button>
+
+      <a data-browser-target="semantic-link" href="/register">Create account</a>
+
+      <input data-browser-target="semantic-hidden-input" type="hidden" value="Hidden token" />
+      <button data-browser-target="semantic-hidden-button" type="button" hidden>
+        Hidden button
+      </button>
+    </main>
+  </body>
+</html>

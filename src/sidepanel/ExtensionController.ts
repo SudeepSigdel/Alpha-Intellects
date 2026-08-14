@@ -195,7 +195,10 @@ export class ExtensionController {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes('Receiving end does not exist')) {
-        throw new Error('Background worker is not connected. Reload the unpacked extension and verify the dist build is loaded.');
+        throw new Error(
+          'Background worker is not connected. Reload the unpacked extension and verify the dist build is loaded.',
+          { cause: error },
+        );
       }
 
       throw error;

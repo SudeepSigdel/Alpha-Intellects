@@ -28,6 +28,14 @@ export async function startStaticServer(rootDir: string): Promise<StaticServerHa
       return;
     }
 
+    if (pathname.startsWith('/test-pages/')) {
+      const fileName = pathname.slice('/test-pages/'.length);
+      if (/^[A-Za-z0-9._-]+\.html$/.test(fileName)) {
+        await serveFile(response, resolve(rootDir, 'src', 'test-pages', fileName));
+        return;
+      }
+    }
+
     response.statusCode = 404;
     response.end('Not Found');
   });
