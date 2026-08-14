@@ -16,6 +16,7 @@ This directory is the source of truth for AegisWeb architecture, security bounda
 10. [Git workflow](10-git-workflow.md)
 11. [Dependency policy](11-dependency-policy.md)
 12. [Demo plan](12-demo-plan.md)
+13. [Person 3 security work plan](13-person-3-security-work-plan.md)
 
 ## Architecture Decision Records
 

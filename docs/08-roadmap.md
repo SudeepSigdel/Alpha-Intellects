@@ -24,12 +24,17 @@ Exit criteria: extension builds, loads unpacked, opens Side Panel, and all runti
 
 ## Milestone 2 — Shared contracts and security core
 
+**Primary owner:** Person 3, with affected-owner review for shared contracts and integration boundaries.
+
+**Working branch:** `codex/person-3-security-core`.
+
 - Implement strict contracts.
 - Implement parser, validator, normalization, action-capability mapping, policy, risk checks, and logging.
 - Add exhaustive unit and pipeline tests.
 - Keep DOM execution disabled.
+- Complete the phased tasks and handoffs in the [Person 3 Security and Capability Gate Work Plan](13-person-3-security-work-plan.md).
 
-Exit criteria: deterministic tests prove allowed and blocked decisions, including prompt-injection proposals.
+Exit criteria: deterministic tests prove allowed and blocked decisions, including prompt-injection proposals, and the Person 3 definition of done is satisfied for the security-core scope.
 
 ## Milestone 3 — Semantic DOM and controlled executor
 

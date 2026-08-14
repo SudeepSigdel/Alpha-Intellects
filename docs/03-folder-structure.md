@@ -38,6 +38,7 @@ The project's durable architecture and process documentation.
 | `docs/10-git-workflow.md` | Branches, commits, reviews, integration |
 | `docs/11-dependency-policy.md` | Upgrade, audit, and dependency restrictions |
 | `docs/12-demo-plan.md` | Hackathon demo story and measurements |
+| `docs/13-person-3-security-work-plan.md` | Detailed Person 3 security phases, tasks, tests, handoffs, and completion criteria |
 | `docs/adr/` | Architecture Decision Records |
 
 ## `public/`
