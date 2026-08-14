@@ -2,14 +2,13 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 function extensionEntryRoot(): Plugin {
   return {
     name: 'aegisweb-extension-entry-root',
-    // Vite emits the HTML entry under dist/src/sidepanel/index.html. The MV3
-    // manifest references sidepanel.html at the dist root, so rewrite the
-    // two-level-deep relative asset paths, emit it at the root, and remove
-    // the nested duplicate.
     closeBundle() {
       const nested = resolve('dist', 'src', 'sidepanel', 'index.html');
       const root = resolve('dist', 'sidepanel.html');
@@ -33,6 +32,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
+        // Preserve existing offscreen entry used by Person 1 runtime
+        offscreen: resolve(__dirname, 'src/offscreen/offscreen.html'),
+        // D3 / main entries
         sidepanel: 'src/sidepanel/index.html',
         background: 'src/background/service-worker.ts',
       },
