@@ -47,7 +47,7 @@ function StatusDot({ color }: { color: string }) {
 
 function App() {
   const [goal, setGoal] = useState('');
-  const { entries, busy, run, clear } = useAgentActions();
+  const { entries, prompt, busy, run, clear } = useAgentActions();
 
   return (
     <div className="flex min-h-full flex-col bg-zinc-950 text-zinc-100">
@@ -87,6 +87,23 @@ function App() {
             {busy ? 'Running…' : 'Run'}
           </button>
         </section>
+
+        {prompt ? (
+          <section className="rounded-lg border border-emerald-400/20 bg-zinc-900 px-4 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-zinc-200">Inference prompt</h2>
+              <span className="rounded border border-emerald-400/30 bg-emerald-400/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                READY
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-zinc-500">
+              Built locally from the current task goal and semantic DOM snapshot.
+            </p>
+            <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border border-zinc-800 bg-zinc-950 p-3 font-mono text-[11px] leading-5 text-zinc-300">
+              {prompt}
+            </pre>
+          </section>
+        ) : null}
 
         <section className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
           <h2 className="text-sm font-medium text-zinc-200">Agent status</h2>

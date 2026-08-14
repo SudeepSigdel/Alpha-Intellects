@@ -1,4 +1,7 @@
 import type { BrowserAction } from '../browser/types';
+import type { TaskContext } from '../contracts/capability-schema';
+import type { InferenceRequestInput } from '../contracts/message-schema';
+import { buildInferencePrompt } from '../model/action-prompt';
 import { domSnapshotToContext } from '../model/DOMContextAdapter';
 import { ExtensionController } from '../sidepanel/ExtensionController';
 
@@ -6,58 +9,103 @@ export type AgentAction = BrowserAction & {
   reasoning: string;
 };
 
-export interface PlanningResult {
-  actions: AgentAction[];
-  domError: string | null;
+export interface ReadyPlanningResult {
+  status: 'ready';
+  request: InferenceRequestInput;
+  prompt: string;
+  domContext: string;
+  domError: null;
 }
 
-export async function planActions(goal: string): Promise<PlanningResult> {
+export interface BlockedPlanningResult {
+  status: 'blocked';
+  request: null;
+  prompt: null;
+  domContext: null;
+  domError: string;
+}
+
+export interface EmptyPlanningResult {
+  status: 'empty';
+  request: null;
+  prompt: null;
+  domContext: null;
+  domError: null;
+}
+
+export type PlanningResult = ReadyPlanningResult | BlockedPlanningResult | EmptyPlanningResult;
+
+export interface PlannerOptions {
+  controller?: Pick<ExtensionController, 'extractDOMSnapshot'>;
+  requestId?: string;
+  taskContext?: TaskContext;
+}
+
+const DEFAULT_TASK_CONTEXT: TaskContext = {
+  task_type: 'browser_action_proposal',
+  allowed_capabilities: ['CLICK', 'TYPE', 'SELECT', 'SCROLL', 'NAVIGATE'],
+  denied_capabilities: ['UPLOAD', 'PAYMENT', 'SEND_EMAIL', 'FILE_READ'],
+};
+
+function createRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `inference-${crypto.randomUUID()}`;
+  }
+
+  return `inference-${Date.now()}-${Math.floor(Math.random() * 100_000)}`;
+}
+
+export async function planActions(goal: string, options: PlannerOptions = {}): Promise<PlanningResult> {
   console.log('[planner] received goal:', goal);
 
-  const normalized = goal.trim();
-
-  if (!normalized) {
-    console.log('[planner] goal is empty, returning no actions');
-    return { actions: [], domError: null };
+  const normalizedGoal = goal.trim();
+  if (!normalizedGoal) {
+    console.log('[planner] goal is empty, returning no inference prompt');
+    return {
+      status: 'empty',
+      request: null,
+      prompt: null,
+      domContext: null,
+      domError: null,
+    };
   }
 
-  let domError: string | null = null;
   try {
-    const controller = new ExtensionController();
+    const controller = options.controller ?? new ExtensionController();
     const snapshot = await controller.extractDOMSnapshot();
+    const domContext = domSnapshotToContext(snapshot);
+
+    const request: InferenceRequestInput = {
+      requestId: options.requestId ?? createRequestId(),
+      goal: normalizedGoal,
+      snapshot,
+      taskContext: options.taskContext ?? DEFAULT_TASK_CONTEXT,
+    };
+
+    const prompt = buildInferencePrompt(request);
+
     console.log('[planner] extracted DOM snapshot:', snapshot);
-    console.log('[planner] DOM context:\n' + domSnapshotToContext(snapshot));
+    console.log('[planner] DOM context:\n' + domContext);
+    console.log('[planner] inference request:', request);
+    console.log('[planner] final inference prompt:\n' + prompt);
+
+    return {
+      status: 'ready',
+      request,
+      prompt,
+      domContext,
+      domError: null,
+    };
   } catch (error) {
-    domError = error instanceof Error ? error.message : 'Unknown DOM extraction failure';
-    console.log('[planner] DOM extraction failed:', domError);
+    const domError = error instanceof Error ? error.message : 'Unknown DOM extraction failure';
+    console.log('[planner] DOM extraction failed; refusing to build a prompt:', domError);
+
+    return {
+      status: 'blocked',
+      request: null,
+      prompt: null,
+      domContext: null,
+      domError,
+    };
   }
-
-  const actions: AgentAction[] = [
-    {
-      action: 'TYPE',
-      target: 'test-name',
-      value: 'Codefest Nepal',
-      reasoning: 'fill the test-name field',
-    },
-    {
-      action: 'TYPE',
-      target: 'test-email',
-      value: 'codefest@example.com',
-      reasoning: 'fill the test-email field',
-    },
-    {
-      action: 'SELECT',
-      target: 'test-country',
-      value: 'Nepal',
-      reasoning: 'fill the test-country field',
-    },
-    {
-      action: 'CLICK',
-      target: 'test-button',
-      reasoning: 'press the submit button',
-    },
-  ];
-
-  console.log('[planner] planned actions:', actions);
-  return { actions, domError };
 }

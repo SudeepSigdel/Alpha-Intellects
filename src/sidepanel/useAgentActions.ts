@@ -1,103 +1,88 @@
 import { useCallback, useState } from 'react';
 
-import { ActionExecutor } from '../agent';
 import { planActions } from '../slm/planner';
-import { ExtensionController } from './ExtensionController';
 
 import type { ActionEntry } from './App';
 
-function formatAction(action: { action: string; target?: string; value?: string | number }): string {
-  if (action.action === 'CLICK') {
-    return `CLICK ${action.target}`;
-  }
-
-  if (action.action === 'TYPE') {
-    return `TYPE "${action.value}" into ${action.target}`;
-  }
-
-  if (action.action === 'SELECT') {
-    return `SELECT ${action.value} into ${action.target}`;
-  }
-
-  if (action.action === 'SCROLL') {
-    return `SCROLL ${String(action.value)}`;
-  }
-
-  if (action.action === 'NAVIGATE') {
-    return `NAVIGATE ${String(action.value)}`;
-  }
-
-  return 'UNKNOWN_ACTION';
+function currentTime(): string {
+  return new Date().toLocaleTimeString('en-GB', { hour12: false });
 }
 
 export function useAgentActions() {
   const [entries, setEntries] = useState<ActionEntry[]>([]);
+  const [prompt, setPrompt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const run = useCallback(
-    async (goal: string) => {
-      if (!goal.trim()) {
-        console.log('[sidepanel] empty goal, clearing entries');
-        setEntries([]);
+  const run = useCallback(async (goal: string) => {
+    const normalizedGoal = goal.trim();
+    if (!normalizedGoal) {
+      console.log('[sidepanel] empty goal, clearing planner output');
+      setEntries([]);
+      setPrompt(null);
+      return;
+    }
+
+    setBusy(true);
+    setPrompt(null);
+
+    try {
+      console.log('[sidepanel] building inference prompt for goal:', normalizedGoal);
+      const result = await planActions(normalizedGoal);
+
+      if (result.status !== 'ready') {
+        const note = result.status === 'blocked'
+          ? result.domError
+          : 'Enter a task goal before building an inference prompt.';
+        setEntries((previous) => [
+          {
+            id: `W-${String(previous.length + 1).padStart(3, '0')}`,
+            time: currentTime(),
+            status: 'BLOCKED',
+            action: 'INFERENCE PROMPT',
+            capability: 'CONTEXT',
+            note,
+          },
+          ...previous,
+        ]);
         return;
       }
 
-      setBusy(true);
-
-      try {
-        console.log('[sidepanel] planning actions for goal:', goal);
-        const { actions, domError } = await planActions(goal);
-        console.log('[sidepanel] planner returned', actions.length, 'action(s)');
-
-        const warningEntries: ActionEntry[] = domError
-          ? [
-              {
-                id: `W-${String(entries.length + 1).padStart(3, '0')}`,
-                time: new Date().toLocaleTimeString('en-GB', { hour12: false }),
-                status: 'BLOCKED',
-                action: 'DOM EXTRACTION',
-                capability: 'CONTEXT',
-                note: domError,
-              },
-            ]
-          : [];
-
-        if (actions.length === 0) {
-          setEntries((prev) => [...warningEntries, ...prev]);
-          return;
-        }
-
-        const controller = new ExtensionController();
-        const executor = new ActionExecutor(controller);
-
-        const report = await executor.execute(actions);
-        console.log('[sidepanel] execution finished, ok =', report.ok);
-
-        await executor.close();
-
-        const nextEntries: ActionEntry[] = report.executions.map(({ action, result }, index) => ({
-          id: `A-${String(entries.length + index + 1).padStart(3, '0')}`,
-          time: new Date().toLocaleTimeString('en-GB', { hour12: false }),
-          status: result.success ? 'APPROVED' : 'BLOCKED',
-          action: formatAction(action),
-          capability: action.action,
-          note: result.success ? action.reasoning : result.error,
-        }));
-
-        console.log('[sidepanel] built entries:', nextEntries);
-        setEntries((prev) => [...warningEntries, ...nextEntries, ...prev]);
-      } catch (error) {
-        console.log('[sidepanel] run() threw an error:', error);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [entries.length],
-  );
+      const { request, prompt: inferencePrompt } = result;
+      setPrompt(inferencePrompt);
+      setEntries((previous) => [
+        {
+          id: `P-${String(previous.length + 1).padStart(3, '0')}`,
+          time: currentTime(),
+          status: 'PROPOSED',
+          action: 'INFERENCE PROMPT READY',
+          capability: 'CONTEXT',
+          note: `${request.requestId} · snapshot ${request.snapshot.snapshotId} · ${request.snapshot.elements.length} interactive element(s)`,
+        },
+        ...previous,
+      ]);
+    } catch (error) {
+      const note = error instanceof Error ? error.message : 'Unknown prompt construction failure';
+      console.log('[sidepanel] prompt construction threw an error:', error);
+      setEntries((previous) => [
+        {
+          id: `W-${String(previous.length + 1).padStart(3, '0')}`,
+          time: currentTime(),
+          status: 'BLOCKED',
+          action: 'INFERENCE PROMPT',
+          capability: 'CONTEXT',
+          note,
+        },
+        ...previous,
+      ]);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
 
   const clear = useCallback(() => {
     setEntries([]);
+    setPrompt(null);
   }, []);
 
-  return { entries, busy, run, clear };
+  return { entries, prompt, busy, run, clear };
 }

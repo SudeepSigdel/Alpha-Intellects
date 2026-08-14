@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { build as buildWithEsbuild } from 'esbuild';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,35 +27,36 @@ function extensionEntryRoot(): Plugin {
   };
 }
 
-function contentScriptWrapper(): Plugin {
+function contentScriptBundle(): Plugin {
   return {
-    name: 'aegisweb-content-script-wrapper',
-    closeBundle() {
-      const moduleEntry = resolve('dist', 'content-script.js');
-      const moduleBundle = resolve('dist', 'content-script.module.js');
+    name: 'aegisweb-content-script-bundle',
+    async closeBundle() {
+      const entry = resolve(__dirname, 'src/content/content-script.ts');
+      const outfile = resolve(__dirname, 'dist/content-script.js');
 
-      if (!existsSync(moduleEntry)) {
-        console.error(`[aegisweb] expected content-script bundle not found: ${moduleEntry}`);
-        return;
-      }
+      // MV3 content scripts are classic scripts, not ES modules. Bundle the
+      // complete content script into one synchronous IIFE so its message
+      // listener is registered before chrome.scripting.executeScript resolves.
+      // This also avoids exposing module chunks through web_accessible_resources.
+      await buildWithEsbuild({
+        entryPoints: [entry],
+        outfile,
+        bundle: true,
+        format: 'iife',
+        platform: 'browser',
+        target: ['chrome120'],
+        minify: true,
+        sourcemap: false,
+        legalComments: 'none',
+      });
 
-      const moduleSource = readFileSync(moduleEntry, 'utf8');
-      const wrapper = [
-        'import(chrome.runtime.getURL("./content-script.module.js")).catch((error) => {',
-        '  console.error("Failed to load content-script module", error);',
-        '});',
-        '',
-      ].join('\n');
-
-      writeFileSync(moduleBundle, moduleSource);
-      writeFileSync(moduleEntry, wrapper);
-      console.log('[aegisweb] emitted classic content-script wrapper at dist/content-script.js');
+      console.log('[aegisweb] emitted synchronous classic content script at dist/content-script.js');
     },
   };
 }
 
 export default defineConfig({
-  plugins: [react(), contentScriptWrapper(), extensionEntryRoot()],
+  plugins: [react(), contentScriptBundle(), extensionEntryRoot()],
   base: './',
   resolve: {
     alias: {
@@ -66,7 +68,6 @@ export default defineConfig({
       input: {
         // Preserve existing offscreen entry used by Person 1 runtime
         offscreen: resolve(__dirname, 'src/offscreen/offscreen.html'),
-        'content-script': resolve(__dirname, 'src/content/content-script.ts'),
         sidepanel: 'src/sidepanel/index.html',
         background: 'src/background/service-worker.ts',
       },
