@@ -11,14 +11,12 @@ import type {
   InferenceProgressMessage,
   InferenceRequestInput,
 } from '../../src/contracts/message-schema';
-import {
-  ALLOWED_ACTIONS,
-} from '../../src/contracts/action-schema';
+import { ALLOWED_ACTIONS } from '../../src/contracts/action-schema';
 import {
   buildInferencePrompt,
   calculateTokensPerSecond,
   createInferenceRequestMessage,
-  parseProposedAction,
+  parseModelAction,
   serializeInferenceMessage,
 } from '../../src/offscreen/inference-shared';
 import { createInferenceWorkerRuntime } from '../../src/offscreen/inference.worker';
@@ -124,36 +122,36 @@ describe('Person 1 inference slice', () => {
     ]);
   });
 
-  it('builds a prompt from the goal and DOM snapshot', () => {
+  it('builds a prompt that instructs the model to return one strict JSON object', () => {
     const prompt = buildInferencePrompt(request);
 
-    expect(prompt).toContain('Fill out the email field');
-    expect(prompt).toContain('Example form');
-    expect(prompt).toContain('https://example.test/form');
-    expect(prompt).toContain('"id": "e1"');
-    expect(prompt).toContain('Allowed action values are CLICK, TYPE, SELECT, SCROLL, and NAVIGATE.');
-    expect(prompt).not.toContain('allowed_capabilities');
-    expect(prompt).not.toContain('denied_capabilities');
+    expect(prompt).toContain('Return exactly one JSON object.');
+    expect(prompt).toContain('Do not return markdown, code fences, explanations, or any text outside the JSON object.');
+    expect(prompt).toContain('Only use the allowed action types: CLICK, TYPE, SELECT, SCROLL, NAVIGATE.');
+    expect(prompt).toContain('CLICK: {"type":"CLICK","targetId":"<element id>"}');
+    expect(prompt).toContain('NAVIGATE: {"type":"NAVIGATE","url":"<url>"}');
+    expect(prompt).toContain('Do not generate version, requestId, or snapshotId.');
   });
 
-  it('parses a valid proposed action from JSON', () => {
-    const action = parseProposedAction(
-      '{"action":"click","target_id":"e2","reasoning":"Open the form"}',
-    );
+  it('parses a valid model action from JSON', () => {
+    const action = parseModelAction('{"type":"CLICK","targetId":"e2"}');
 
     expect(action).toEqual({
-      action: 'CLICK',
-      target_id: 'e2',
-      reasoning: 'Open the form',
+      type: 'CLICK',
+      targetId: 'e2',
     });
   });
 
+  it('rejects markdown-wrapped model output', () => {
+    expect(() => parseModelAction('```json\n{"type":"CLICK","targetId":"e2"}\n```')).toThrow();
+  });
+
   it('rejects unsupported actions', () => {
-    expect(() => parseProposedAction('{"action":"UPLOAD","target_id":"e1"}')).toThrow(/unsupported action/i);
+    expect(() => parseModelAction('{"type":"UPLOAD","targetId":"e1"}')).toThrow(/unsupported action/i);
   });
 
   it('rejects invalid JSON output', () => {
-    expect(() => parseProposedAction('not json at all')).toThrow(/could not be parsed|not valid json/i);
+    expect(() => parseModelAction('not json at all')).toThrow();
   });
 
   it('calculates tokens per second from inference timing', () => {
@@ -170,7 +168,7 @@ describe('Person 1 inference slice', () => {
     expect(roundTripped.requestId).toBe('req-123');
   });
 
-  it('produces a structured ProposedAction from a fake WebLLM engine', async () => {
+  it('produces a structured model action from a fake WebLLM engine', async () => {
     enableWebGPU();
 
     const progressReports: unknown[] = [];
@@ -181,7 +179,7 @@ describe('Person 1 inference slice', () => {
             choices: [
               {
                 message: {
-                  content: '{"action":"SELECT","target_id":"e2","reasoning":"Choose the visible option"}',
+                  content: '{"type":"SELECT","targetId":"e2","value":"Apply now"}',
                 },
               },
             ],
@@ -228,10 +226,10 @@ describe('Person 1 inference slice', () => {
     if (response.type !== INFERENCE_MESSAGE_TYPES.RESPONSE) {
       throw new Error('Expected a response message.');
     }
-    expect(response.proposedAction).toEqual({
-      action: 'SELECT',
-      target_id: 'e2',
-      reasoning: 'Choose the visible option',
+    expect(response.modelAction).toEqual({
+      type: 'SELECT',
+      targetId: 'e2',
+      value: 'Apply now',
     });
     expect(response.metrics.modelId).toBe(PERSON1_MODEL_ID);
     expect(response.metrics.promptTokens).toBe(20);
@@ -293,7 +291,7 @@ describe('Person 1 inference slice', () => {
               choices: [
                 {
                   message: {
-                    content: '{"action":"UPLOAD","target_id":"e2"}',
+                    content: '{"type":"UPLOAD","targetId":"e2"}',
                   },
                 },
               ],
@@ -357,7 +355,7 @@ describe('Person 1 inference slice', () => {
       choices: [
         {
           message: {
-            content: '{"action":"CLICK","target_id":"e1"}',
+            content: '{"type":"CLICK","targetId":"e1"}',
           },
         },
       ],
@@ -429,10 +427,9 @@ describe('Person 1 inference slice', () => {
     worker.emitMessage({
       type: INFERENCE_MESSAGE_TYPES.RESPONSE,
       requestId: 'req-123',
-      proposedAction: {
-        action: 'CLICK',
-        target_id: 'e2',
-        reasoning: 'Open the form',
+      modelAction: {
+        type: 'CLICK',
+        targetId: 'e2',
       },
       metrics: {
         modelId: PERSON1_MODEL_ID,
@@ -443,10 +440,9 @@ describe('Person 1 inference slice', () => {
     await expect(requestPromise).resolves.toEqual({
       type: INFERENCE_MESSAGE_TYPES.RESPONSE,
       requestId: 'req-123',
-      proposedAction: {
-        action: 'CLICK',
-        target_id: 'e2',
-        reasoning: 'Open the form',
+      modelAction: {
+        type: 'CLICK',
+        targetId: 'e2',
       },
       metrics: {
         modelId: PERSON1_MODEL_ID,

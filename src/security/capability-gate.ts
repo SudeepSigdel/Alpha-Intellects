@@ -43,6 +43,46 @@ function authorizeTypeTarget(
   return null;
 }
 
+function authorizeClickTarget(target: SecurityTarget): SecurityDecision | null {
+  if (target.disabled) {
+    return {
+      allowed: false,
+      reasonCode: "TARGET_NOT_ELIGIBLE",
+    };
+  }
+
+  if (
+    target.kind !== "button" &&
+    target.kind !== "link" &&
+    target.kind !== "other"
+  ) {
+    return {
+      allowed: false,
+      reasonCode: "TARGET_NOT_ELIGIBLE",
+    };
+  }
+
+  return null;
+}
+
+function authorizeSelectTarget(target: SecurityTarget): SecurityDecision | null {
+  if (target.disabled) {
+    return {
+      allowed: false,
+      reasonCode: "TARGET_NOT_ELIGIBLE",
+    };
+  }
+
+  if (target.kind !== "select") {
+    return {
+      allowed: false,
+      reasonCode: "TARGET_NOT_ELIGIBLE",
+    };
+  }
+
+  return null;
+}
+
 export function authorizeAction(
   action: ActionProposal,
   context: AuthorizationContext,
@@ -69,7 +109,7 @@ export function authorizeAction(
     };
   }
 
-  if (action.type === "TYPE") {
+  if (action.type === "TYPE" || action.type === "CLICK" || action.type === "SELECT") {
     const target = context.targets.find(
       (candidate) => candidate.id === action.targetId,
     );
@@ -81,7 +121,12 @@ export function authorizeAction(
       };
     }
 
-    const targetDecision = authorizeTypeTarget(target);
+    const targetDecision =
+      action.type === "TYPE"
+        ? authorizeTypeTarget(target)
+        : action.type === "CLICK"
+          ? authorizeClickTarget(target)
+          : authorizeSelectTarget(target);
 
     if (targetDecision !== null) {
       return targetDecision;

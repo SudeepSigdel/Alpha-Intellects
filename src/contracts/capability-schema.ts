@@ -1,11 +1,11 @@
-// Legacy Person 1 capability names and context
 export type CapabilityName =
   | 'READ'
-  | 'NAVIGATE'
   | 'CLICK'
-  | 'TYPE'
+  | 'TYPE_TEXT'
   | 'SELECT'
   | 'SCROLL'
+  | 'NAVIGATE'
+  | 'TYPE'
   | 'UPLOAD'
   | 'PAYMENT'
   | 'SEND_EMAIL'
@@ -18,8 +18,7 @@ export interface TaskContext {
   [key: string]: unknown;
 }
 
-// D3-style capability policy
-export const CAPABILITIES = ["TYPE_TEXT", "NAVIGATE"] as const;
+export const CAPABILITIES = ['CLICK', 'TYPE_TEXT', 'SELECT', 'SCROLL', 'NAVIGATE'] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -28,21 +27,44 @@ export interface CapabilityPolicy {
   denied: readonly Capability[];
 }
 
-// Mapping helper: convert TaskContext to CapabilityPolicy conservatively
 export function taskContextToPolicy(ctx: TaskContext): CapabilityPolicy {
   const allowed: Capability[] = [];
   const denied: Capability[] = [];
+
+  const mapCapability = (c: CapabilityName): Capability | null => {
+    switch (c) {
+      case 'CLICK':
+        return 'CLICK';
+      case 'TYPE':
+      case 'TYPE_TEXT':
+        return 'TYPE_TEXT';
+      case 'SELECT':
+        return 'SELECT';
+      case 'SCROLL':
+        return 'SCROLL';
+      case 'NAVIGATE':
+        return 'NAVIGATE';
+      default:
+        return null;
+    }
+  };
+
   if (ctx.allowed_capabilities) {
     for (const c of ctx.allowed_capabilities) {
-      if (c === 'TYPE') allowed.push('TYPE_TEXT');
-      if (c === 'NAVIGATE') allowed.push('NAVIGATE');
+      const capability = mapCapability(c);
+      if (capability) {
+        allowed.push(capability);
+      }
     }
   }
   if (ctx.denied_capabilities) {
     for (const c of ctx.denied_capabilities) {
-      if (c === 'TYPE') denied.push('TYPE_TEXT');
-      if (c === 'NAVIGATE') denied.push('NAVIGATE');
+      const capability = mapCapability(c);
+      if (capability) {
+        denied.push(capability);
+      }
     }
   }
+
   return { allowed, denied };
 }

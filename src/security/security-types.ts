@@ -19,6 +19,9 @@ export interface SecurityTarget {
     | "textarea"
     | "password-input"
     | "file-input"
+    | "select"
+    | "button"
+    | "link"
     | "other";
   disabled: boolean;
 }

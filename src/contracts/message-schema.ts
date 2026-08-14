@@ -1,4 +1,4 @@
-import type { ProposedAction } from './action-schema';
+import type { ModelAction } from './action-schema';
 import type { DOMSchema } from './dom-schema';
 import type { TaskContext } from './capability-schema';
 
@@ -39,7 +39,7 @@ export interface InferenceMetrics {
 export interface InferenceResponseMessage {
   type: InferenceResponseType;
   requestId: string;
-  proposedAction: ProposedAction;
+  modelAction: ModelAction;
   metrics: InferenceMetrics;
 }
 
@@ -78,6 +78,6 @@ export interface InferenceRequestInput {
 
 export interface InferenceResult {
   requestId: string;
-  proposedAction: ProposedAction;
+  modelAction: ModelAction;
   metrics: InferenceMetrics;
 }

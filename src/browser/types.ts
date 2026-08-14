@@ -1,13 +1,9 @@
+import type { ActionType } from '../contracts/action-schema';
 import type { DOMElement, DOMOption, DOMSnapshot } from '../contracts/dom-schema';
 
 export type { DOMElement, DOMOption, DOMSnapshot };
 
-export type BrowserActionKind =
-  | 'CLICK'
-  | 'TYPE'
-  | 'SELECT'
-  | 'SCROLL'
-  | 'NAVIGATE';
+export type BrowserActionKind = ActionType;
 
 export interface ClickAction {
   action: 'CLICK';
