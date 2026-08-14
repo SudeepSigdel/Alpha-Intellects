@@ -12,5 +12,6 @@
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["sidePanel"]
+  "permissions": ["sidePanel", "tabs", "scripting", "activeTab"],
+  "host_permissions": ["http://*/*", "https://*/*"]
 }
