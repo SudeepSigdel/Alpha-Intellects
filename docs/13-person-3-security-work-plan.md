@@ -3,7 +3,7 @@
 ## Document status
 
 - **Owner:** Person 3 — Security and capability gate
-- **Working branch:** `codex/person-3-security-core`
+- **Working branch:** `person-3-security-core`
 - **Plan version:** 1.0
 - **Plan date:** August 14, 2026
 - **Planning status:** Complete and ready for team review
@@ -49,7 +49,7 @@ The gate must remain safe under all of these assumptions:
 
 At the time this plan was added:
 
-- The active branch is `codex/person-3-security-core`.
+- The active branch is `person-3-security-core`.
 - The repository foundation is present.
 - Security implementation files are placeholders.
 - Security and contract test directories contain placeholders.
@@ -66,7 +66,7 @@ git status --short
 The expected working branch is:
 
 ```text
-codex/person-3-security-core
+person-3-security-core
 ```
 
 Do not commit unrelated work from other owners to this branch.
@@ -358,7 +358,7 @@ Prevent implementation rework by recording the current state, confirming threats
 
 ### P3-00 — Preserve current work
 
-- Confirm the active branch is `codex/person-3-security-core`.
+- Confirm the active branch is `person-3-security-core`.
 - Inspect the current diff before editing shared contracts.
 - Preserve the existing uncommitted action enum in `src/contracts/action-schema.ts`.
 - Separate documentation changes from unrelated implementation changes when reviewing or committing.
@@ -1497,7 +1497,7 @@ Person 3's workstream is complete only when all statements below are true:
 
 The planning-only change is ready to push when all of the following are true:
 
-- [x] The active branch is documented as `codex/person-3-security-core`.
+- [x] The active branch is documented as `person-3-security-core`.
 - [x] Every Person 3 ownership responsibility maps to tasks and evidence.
 - [x] Phases have objectives, tasks, deliverables, dependencies, review gates, and exit criteria.
 - [x] Shared ownership and required reviewers are explicit.

@@ -44,7 +44,7 @@ Owns:
 
 Must remain independent of model calls and DOM execution.
 
-Current implementation branch: `codex/person-3-security-core`.
+Current implementation branch: `person-3-security-core`.
 
 Detailed phases, task IDs, deliverables, integration handoffs, test matrix, and definition of done are maintained in [Person 3 Security and Capability Gate Work Plan](13-person-3-security-work-plan.md).
 

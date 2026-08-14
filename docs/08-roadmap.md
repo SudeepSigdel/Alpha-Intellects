@@ -26,7 +26,7 @@ Exit criteria: extension builds, loads unpacked, opens Side Panel, and all runti
 
 **Primary owner:** Person 3, with affected-owner review for shared contracts and integration boundaries.
 
-**Working branch:** `codex/person-3-security-core`.
+**Working branch:** `person-3-security-core`.
 
 - Implement strict contracts.
 - Implement parser, validator, normalization, action-capability mapping, policy, risk checks, and logging.
