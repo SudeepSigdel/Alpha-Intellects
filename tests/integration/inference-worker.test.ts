@@ -6,7 +6,7 @@ import {
   type InitProgressCallback,
   type InitProgressReport,
 } from '@mlc-ai/web-llm';
-import type { DOMSchema } from '../../src/contracts/dom-schema';
+import type { DOMSnapshot } from '../../src/contracts/dom-schema';
 import type {
   InferenceProgressMessage,
   InferenceRequestInput,
@@ -67,14 +67,14 @@ class FakeWorker {
   }
 }
 
-const snapshot: DOMSchema = {
-  page_title: 'Example form',
-  page_url: 'https://example.test/form',
+const snapshot: DOMSnapshot = {
+  snapshotId: 'snapshot-1',
+  url: 'https://example.test/form',
+  title: 'Example form',
   elements: [
-    { id: 'e1', type: 'input', label: 'Email', input_type: 'email', value: '' },
-    { id: 'e2', type: 'button', label: 'Apply now' },
+    { id: 'e1', tag: 'input', label: 'Email', type: 'email', name: 'email' },
+    { id: 'e2', tag: 'button', text: 'Apply now' },
   ],
-  snapshot_version: 'v1',
 };
 
 const request: InferenceRequestInput = {

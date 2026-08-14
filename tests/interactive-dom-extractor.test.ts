@@ -20,6 +20,7 @@ let controller: BrowserController;
 let extractor: InteractiveDOMExtractor;
 let generatedIdResolver: InteractiveDOMTargetResolver;
 let pageUrl: string;
+let semanticPageUrl: string;
 
 beforeAll(async () => {
   server = await startStaticServer(repoRoot);
@@ -32,6 +33,7 @@ beforeAll(async () => {
   generatedIdResolver = new InteractiveDOMTargetResolver();
   await browserManager.launch();
   pageUrl = `${server.url}/test-site/index.html`;
+  semanticPageUrl = `${server.url}/test-pages/semantic-dom.html`;
 });
 
 beforeEach(async () => {
@@ -164,4 +166,145 @@ test('extracts elements from the current page after navigation', async () => {
   const resolved = await generatedIdResolver.resolve(page, 'e2');
   expect(resolved).not.toBeNull();
   expect(await resolved!.locator.getAttribute('data-browser-target')).toBe('nav-button');
+});
+
+test('extracts semantic snapshot metadata and structured fields', async () => {
+  const navigation = await controller.navigate(semanticPageUrl);
+  expect(navigation.success).toBe(true);
+
+  const page = await browserManager.getPage();
+  const semanticExtractor = new InteractiveDOMExtractor();
+  const snapshot = await semanticExtractor.extract(page);
+
+  expect(snapshot.snapshotId).toBe('s1');
+  expect(snapshot.url).toBe(semanticPageUrl);
+  expect(snapshot.title).toBe('Semantic DOM Fixture');
+  expect(snapshot.elements).toHaveLength(9);
+  expect(snapshot.elements.map((element) => element.id)).toEqual([
+    'e1',
+    'e2',
+    'e3',
+    'e4',
+    'e5',
+    'e6',
+    'e7',
+    'e8',
+    'e9',
+  ]);
+
+  const getElement = (id: string) => snapshot.elements.find((element) => element.id === id);
+
+  const emailId = await page.locator('[data-browser-target="semantic-email"]').getAttribute(INTERACTIVE_DOM_ID_ATTRIBUTE);
+  const passwordId = await page.locator('[data-browser-target="semantic-password"]').getAttribute(INTERACTIVE_DOM_ID_ATTRIBUTE);
+  const notesId = await page.locator('[data-browser-target="semantic-notes"]').getAttribute(INTERACTIVE_DOM_ID_ATTRIBUTE);
+  const countryId = await page.locator('[data-browser-target="semantic-country"]').getAttribute(INTERACTIVE_DOM_ID_ATTRIBUTE);
+  const rememberId = await page.locator('[data-browser-target="semantic-remember"]').getAttribute(INTERACTIVE_DOM_ID_ATTRIBUTE);
+  const submitId = await page.locator('[data-browser-target="semantic-submit"]').getAttribute(INTERACTIVE_DOM_ID_ATTRIBUTE);
+  const searchId = await page.locator('[data-browser-target="semantic-search"]').getAttribute(INTERACTIVE_DOM_ID_ATTRIBUTE);
+  const disabledId = await page.locator('[data-browser-target="semantic-disabled"]').getAttribute(INTERACTIVE_DOM_ID_ATTRIBUTE);
+  const linkId = await page.locator('[data-browser-target="semantic-link"]').getAttribute(INTERACTIVE_DOM_ID_ATTRIBUTE);
+
+  expect(getElement(emailId ?? '')).toMatchObject({
+    id: emailId,
+    tag: 'input',
+    role: 'textbox',
+    label: 'Email address',
+    placeholder: 'you@example.com',
+    type: 'email',
+    name: 'email',
+  });
+  expect(getElement(emailId ?? '')).not.toHaveProperty('value');
+
+  expect(getElement(passwordId ?? '')).toMatchObject({
+    id: passwordId,
+    tag: 'input',
+    role: 'textbox',
+    label: 'Password',
+    placeholder: 'Enter your password',
+    type: 'password',
+    name: 'password',
+  });
+  expect(getElement(passwordId ?? '')).not.toHaveProperty('value');
+
+  expect(getElement(notesId ?? '')).toMatchObject({
+    id: notesId,
+    tag: 'textarea',
+    role: 'textbox',
+    label: 'Notes',
+    placeholder: 'Add a short note',
+    name: 'notes',
+  });
+  expect(getElement(notesId ?? '')).not.toHaveProperty('value');
+
+  expect(getElement(countryId ?? '')).toMatchObject({
+    id: countryId,
+    tag: 'select',
+    role: 'combobox',
+    label: 'Country',
+    name: 'country',
+    selected: true,
+    options: [
+      { value: '', text: 'Select a country' },
+      { value: 'np', text: 'Nepal', selected: true },
+      { value: 'in', text: 'India' },
+      { value: 'us', text: 'USA' },
+    ],
+  });
+
+  expect(getElement(rememberId ?? '')).toMatchObject({
+    id: rememberId,
+    tag: 'input',
+    role: 'checkbox',
+    label: 'Remember me',
+    type: 'checkbox',
+    name: 'remember',
+    checked: true,
+  });
+
+  expect(getElement(submitId ?? '')).toMatchObject({
+    id: submitId,
+    tag: 'button',
+    role: 'button',
+    text: 'Sign in',
+  });
+
+  expect(getElement(searchId ?? '')).toMatchObject({
+    id: searchId,
+    tag: 'button',
+    role: 'button',
+    ariaLabel: 'Search',
+  });
+  expect(getElement(searchId ?? '')).not.toHaveProperty('text');
+
+  expect(getElement(disabledId ?? '')).toMatchObject({
+    id: disabledId,
+    tag: 'button',
+    role: 'button',
+    disabled: true,
+    text: 'Disabled control',
+  });
+
+  expect(getElement(linkId ?? '')).toMatchObject({
+    id: linkId,
+    tag: 'a',
+    role: 'link',
+    text: 'Create account',
+  });
+
+  expect(await page.locator('[data-browser-target="semantic-hidden-input"]').getAttribute(INTERACTIVE_DOM_ID_ATTRIBUTE)).toBeNull();
+  expect(await page.locator('[data-browser-target="semantic-hidden-button"]').getAttribute(INTERACTIVE_DOM_ID_ATTRIBUTE)).toBeNull();
+});
+
+test('generates a new snapshot id on each extraction', async () => {
+  const navigation = await controller.navigate(semanticPageUrl);
+  expect(navigation.success).toBe(true);
+
+  const page = await browserManager.getPage();
+  const semanticExtractor = new InteractiveDOMExtractor();
+  const firstSnapshot = await semanticExtractor.extract(page);
+  const secondSnapshot = await semanticExtractor.extract(page);
+
+  expect(firstSnapshot.snapshotId).toBe('s1');
+  expect(secondSnapshot.snapshotId).toBe('s2');
+  expect(secondSnapshot.snapshotId).not.toBe(firstSnapshot.snapshotId);
 });

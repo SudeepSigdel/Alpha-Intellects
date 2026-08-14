@@ -29,6 +29,11 @@ function extensionEntryRoot(): Plugin {
 export default defineConfig({
   plugins: [react(), extensionEntryRoot()],
   base: './',
+  resolve: {
+    alias: {
+      '@mlc-ai/web-llm': resolve(__dirname, 'src/shims/web-llm.ts'),
+    },
+  },
   build: {
     rollupOptions: {
       input: {
