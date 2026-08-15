@@ -1,69 +1,178 @@
 # Alpha-Intellects
 
-## AegisWeb — Zero-Trust Local Browser Agent
+## AegisWeb - Zero-Trust Local Browser Agent
 
-AegisWeb is the Codefest Nepal 2026 Bachelor's Track project of **Team Alpha-Intellects**. It is designed as a privacy-preserving browser workflow agent that performs AI inference locally in Chrome and places a deterministic capability gate between model proposals and browser execution.
+AegisWeb is the Alpha-Intellects browser agent. It runs locally in Chrome, keeps page understanding and browser authority separate, and only allows browser actions after deterministic validation and authorization.
 
-> **Repository status:** foundation scaffold and documentation. The source files are intentionally empty placeholders at this stage. Local model inference, DOM automation, and the security gate have not yet been implemented.
-
-## Core principle
-
-The webpage is untrusted. Model output is also untrusted. The model may only propose a structured action; it is never allowed to execute JavaScript or directly control the DOM.
+## Architecture
 
 ```mermaid
 flowchart TD
-    A[User goal] --> B[Observe webpage]
-    B --> C[Compact semantic DOM]
-    C --> D[Local SLM via WebLLM and WebGPU]
-    D --> E[Structured action proposal]
-    E --> F[Schema validation]
-    F --> G[Deterministic capability and policy gate]
-    G -->|Allow| H[Controlled DOM executor]
-    G -->|Block| I[Blocked-action UI and security log]
-    H --> B
+    U[User request] --> R[Task router]
+    R -->|CONTENT_ONLY| C1[Page content pipeline]
+    R -->|BROWSER_ACTION| A1[Interactive DOM pipeline]
+    R -->|MIXED| C1
+    C1 --> C2[PageContentSnapshot]
+    C2 --> C3[Retrieve / evidence / answer]
+    C3 --> C4[Validated summary / find / answer]
+    A1 --> A2[DOMSnapshot]
+    A2 --> A3[Plan action]
+    A3 --> A4[ActionProposal]
+    A4 --> A5[validateAction()]
+    A5 --> A6[authorizeAction()]
+    A6 --> A7[executeProposalSafely()]
+    A7 --> A8[Re-observe]
+    A8 --> A3
+    C4 --> M[MIXED decision]
+    M --> A1
 ```
 
-The prohibited path is:
+## Trust Boundaries
 
-```text
-LLM → arbitrary JavaScript → DOM
+- `DOMSnapshot` is the authority for actionable controls, browser actions, authorization, and execution.
+- `PageContentSnapshot` is the authority for summarization, find, answers, evidence, and highlighting.
+- Content block IDs never authorize browser actions.
+- The model never provides selectors, XPath, JavaScript, or DOM handles as authority.
+- Security stays outside the model. Model output is always validated before authorization.
+
+## Runtime Flow
+
+### Interactive DOM / Browser Action Pipeline
+
+1. Observe the active page through `ExtensionController.extractDOMSnapshot()`.
+2. Build a DOM-grounded plan.
+3. Convert the model output into a `ModelAction`.
+4. Wrap it in `ActionProposal`.
+5. Run `validateAction()`.
+6. Run `authorizeAction()` against the current DOM-derived authorization context.
+7. Execute only the approved action through `executeProposalSafely()`.
+8. Re-observe after successful actions.
+9. Stop on bounded loop limits, repeated actions, blocked actions, or failure.
+
+### Page Content Understanding Pipeline
+
+1. Observe the active page through `ExtensionController.extractPageContentSnapshot()`.
+2. Run deterministic retrieval through `ContentUnderstandingService`.
+3. Use `ContentRetriever`, `LexicalContentRetriever`, `EmbeddingContentRetriever`, or `HybridContentRetriever`.
+4. Select evidence through `ContentEvidenceSelector`.
+5. Produce validated `PageSummary`, `ContentFindResult`, or `PageAnswer`.
+6. Highlight only validated block IDs on the current snapshot.
+7. Reject stale snapshot highlighting.
+
+### Agent Loop / Orchestration
+
+1. Route the task deterministically into `CONTENT_ONLY`, `BROWSER_ACTION`, or `MIXED`.
+2. Run content preflight when the task needs page understanding.
+3. Run DOM observation when browser action authority is needed.
+4. Plan, validate, authorize, execute, and re-observe in bounded cycles.
+5. Stop with a structured terminal state such as `COMPLETED`, `PARTIAL`, `BLOCKED`, `FAILED`, `TASK_BUDGET_EXCEEDED`, or `INSUFFICIENT_EVIDENCE`.
+
+## Mixed Tasks
+
+Mixed requests use both pipelines, but never share authority.
+
+Example:
+
+`Find the refund policy and open the refund form.`
+
+Flow:
+
+1. Read page content.
+2. Retrieve evidence.
+3. Interpret the evidence.
+4. Obtain a fresh `DOMSnapshot`.
+5. Plan the browser action against the DOM.
+6. Validate the model action.
+7. Authorize it against the current DOM-derived policy.
+8. Execute it.
+9. Re-observe the page.
+10. Continue or complete.
+
+## Content Experience
+
+The sidepanel content tools support:
+
+- Summarize this page.
+- Find content on this page.
+- Ask a question about this page.
+- Jump to source.
+- Highlight source blocks.
+
+The content status view reports:
+
+- Preparing semantic search
+- Semantic search active
+- Keyword fallback
+- Semantic search unavailable
+
+The task status view reports:
+
+- Observing
+- Understanding
+- Planning
+- Waiting for authorization
+- Executing
+- Re-checking page
+- Completed
+- Partial
+- Blocked
+
+## Snapshot Freshness
+
+- A proposal is always validated against the snapshot it was built for, and the executor re-reads the live DOM to reject stale proposals before authorization.
+- Stale `PageContentSnapshot` results cannot be highlighted against a new page.
+- If the page changes before browser execution, the run re-observes and re-runs the content preflight when required.
+- Successful browser actions invalidate stale content display results in the main sidepanel flow.
+
+## Retrieval
+
+The retrieval stack is fixed and local:
+
+- `ContentRetriever`
+- `LexicalContentRetriever`
+- `EmbeddingContentRetriever`
+- `HybridContentRetriever`
+- `ContentEvidenceSelector`
+
+The system keeps lexical fallback in place when embeddings are unavailable. Retrieval evaluation is part of the regression gate.
+
+## Security Model
+
+- The model is untrusted.
+- Structured model output is validated before use.
+- Authorization is independent of model reasoning text.
+- Unsupported actions are denied.
+- Unknown evidence IDs are rejected.
+- Stale action proposals cannot silently execute on a changed page.
+- Navigation and commit actions remain governed by policy.
+
+## Validation
+
+Required checks:
+
+```bash
+npm run typecheck
+npm test
+npm run lint
+npm run check
+npm run build
+npm run evaluate:retrieval
+RUN_EMBEDDING_INTEGRATION=1 npm run evaluate:retrieval
 ```
 
-The required path is:
+The retrieval evaluation command reports lexical, semantic, and hybrid performance, and it fails clearly if the requested embedding integration cannot initialize.
 
-```text
-LLM → structured action → validator → capability gate → controlled executor
+## Local Development
+
+```bash
+npm install
+npm run dev
+npm run check
+npm run build
+npm run evaluate:retrieval
 ```
 
-## Planned MVP capabilities
-
-- Observe an active webpage through a Manifest V3 content script.
-- Convert relevant interactive elements into a compact semantic representation.
-- Run a small language model locally with WebLLM and WebGPU.
-- Accept only a strict structured action contract.
-- Validate, normalize, classify, and authorize every action deterministically.
-- Execute only approved `CLICK`, `TYPE`, `SELECT`, `SCROLL`, and `NAVIGATE` operations.
-- Explicitly deny restricted capabilities such as file reading, uploads, payments, and email sending.
-- Display workflow and blocked-action state in the Chrome Side Panel.
-
-## Technology baseline
-
-- Chrome Extension Manifest V3
-- TypeScript in strict mode
-- React
-- Tailwind CSS 4
-- Vite
-- Vitest
-- Chrome Side Panel
-- Extension service worker
-- Content script
-- Offscreen document
-- Web Worker
-- WebLLM and WebGPU — planned, not installed yet
-- Qwen2.5-0.5B-Instruct — planned initial model
-- SmolLM2-360M-Instruct — planned fallback model
-
-No OpenAI, Anthropic, Gemini, remote-inference, or cloud-LLM dependency belongs in the MVP inference path.
+On Windows, use `cmd /c` if PowerShell execution policy blocks npm scripts.
 
 ## Documentation
 
@@ -75,130 +184,16 @@ No OpenAI, Anthropic, Gemini, remote-inference, or cloud-LLM dependency belongs 
 | [Repository structure](docs/03-folder-structure.md) | Directory and file ownership guide |
 | [Security model](docs/04-security-model.md) | Threat model and deterministic enforcement pipeline |
 | [Development setup](docs/05-development-setup.md) | Environment, installation, scripts, and Chrome workflow |
-| [Shared contracts](docs/06-contracts.md) | Planned DOM, action, capability, and decision schemas |
+| [Shared contracts](docs/06-contracts.md) | Shared DOM, action, capability, and decision schemas |
 | [Testing strategy](docs/07-testing-strategy.md) | Unit, integration, adversarial, and manual tests |
 | [Roadmap](docs/08-roadmap.md) | Milestones and delivery order |
-| [Team ownership](docs/09-team-ownership.md) | Four-person responsibility split |
-| [Git workflow](docs/10-git-workflow.md) | Branch, commit, review, and integration rules |
-| [Dependency policy](docs/11-dependency-policy.md) | Versioning, audits, and local-first constraints |
-| [Demo plan](docs/12-demo-plan.md) | Hackathon demonstration sequence and metrics |
-| [Person 3 security work plan](docs/13-person-3-security-work-plan.md) | Detailed phased security, capability-gate, adversarial-testing, and integration tasks |
-| [Contributing](CONTRIBUTING.md) | Contributor workflow and quality gates |
-| [Security policy](SECURITY.md) | Security reporting and prohibited design shortcuts |
 
-Architecture Decision Records are stored in [`docs/adr/`](docs/adr/).
+## Current Limitations
 
-## Repository structure
-
-```text
-.
-├── docs/                       # Architecture, security, workflow, and ADR documentation
-├── public/
-│   ├── icons/                  # Future extension icon assets
-│   └── manifest.json           # Minimal MV3 metadata; runtime entries are not registered yet
-├── src/
-│   ├── background/             # Service-worker orchestration
-│   ├── content/                # Semantic DOM observation and controlled execution
-│   ├── contracts/              # Shared serializable TypeScript contracts
-│   ├── offscreen/              # Offscreen host and isolated inference worker
-│   ├── security/               # Validation, capability policy, decisions, and logging
-│   ├── shared/                 # Cross-cutting constants and errors
-│   ├── sidepanel/              # React/Tailwind side-panel application
-│   └── test-pages/             # Safe and adversarial local fixtures
-└── tests/
-    ├── contracts/              # Contract and schema tests
-    ├── integration/            # Cross-module security pipeline tests
-    └── security/               # Security unit tests
-```
-
-See [the complete folder and file reference](docs/03-folder-structure.md).
-
-## Local setup
-
-### Requirements
-
-- Node.js 24 recommended; Node.js 22.12 or newer required
-- npm 11 or newer
-- A current Chrome version with Manifest V3, Side Panel, Offscreen Documents, and WebGPU support
-- Git
-
-### Install
-
-```bash
-npm install
-```
-
-### Validate the current scaffold
-
-```bash
-npm run check
-```
-
-### Available scripts
-
-| Script | Current behavior |
-| --- | --- |
-| `npm run dev` | Starts Vite for future UI development |
-| `npm run typecheck` | Runs strict TypeScript validation |
-| `npm run build` | Runs the current scaffold build gate, presently type-checking only |
-| `npm test` | Runs Vitest and succeeds with no tests during initialization |
-| `npm run test:watch` | Starts Vitest watch mode |
-| `npm run lint` | Runs ESLint across the repository |
-| `npm run check` | Runs type-checking, tests, and linting |
-
-A real extension bundle and Chrome loading instructions will be added when the MV3 entry points are implemented.
-
-## Team
-
-| Role | Primary ownership |
-| --- | --- |
-| Person 1 | Local AI, WebLLM, WebGPU, model loading, prompt construction, benchmarks |
-| Person 2 | Semantic DOM, content script, controlled inputs, SPA observation, DOM executor |
-| Person 3 | Security architecture, validator, capability gate, policies, adversarial tests, logs |
-| Person 4 | Orchestration, side-panel UI, workflow state, integration, demo, pitch |
-
-## Current limitations
-
-- All implementation files under `src/` are placeholders.
-- The manifest contains metadata only and is not yet loadable as a functional extension.
-- WebLLM and model packages are intentionally not installed.
-- No DOM action is currently executable.
-- No security control should be claimed as implemented until its tests and integration path exist.
+- The embedding runtime depends on the local browser and model environment.
+- Very long browser tasks remain bounded by loop limits instead of running forever.
+- The agent favors conservative failure over speculative completion when evidence or authorization is insufficient.
 
 ## License
 
 No license has been selected yet. Until the team adds one, normal copyright restrictions apply.
-
-## Test the local model with any query
-
-Use the command-line model tester to send an arbitrary query to the local Transformers/ONNX runtime and print the response plus model-loading and inference times:
-
-```bash
-npm run test:model -- --query "What is zero-trust security?"
-```
-
-You can also pass the query positionally or run without a query to use the interactive prompt:
-
-```bash
-npm run test:model -- "Return a JSON object with a status field"
-npm run test:model
-```
-
-Save the complete result to a JSON file:
-
-```bash
-npm run test:model -- \
-  --query "Explain the purpose of AegisWeb in three bullet points" \
-  --max-tokens 200 \
-  --output output/model-result.json
-```
-
-The default model alias is the extension's `Qwen3-4B-q4f16_1-MLC`; for command-line execution it uses the compatible `onnx-community/Qwen3-4B-ONNX` repository. This model is large and the first run downloads its files. For a quicker, smaller smoke test, select Qwen2.5 0.5B explicitly:
-
-```bash
-npm run test:model -- \
-  --model onnx-community/Qwen2.5-0.5B-Instruct \
-  --query "Return only the number 4"
-```
-
-Run `npm run test:model -- --help` to see context, device, temperature, token-limit, JSON, local-path, and environment-variable options. Model inference remains local after the selected model files have been downloaded and cached.

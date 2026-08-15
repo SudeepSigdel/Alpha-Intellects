@@ -25,6 +25,8 @@ import {
 } from '../slm/form-workflow';
 import { inferPlannedAction } from '../slm/inference';
 import { createDeterministicExecutionPlan, planActions } from '../slm/planner';
+import { createDefaultContentUnderstandingOperations } from './content-understanding-controller';
+import { prepareAgentTask } from './agent-preflight';
 
 import type { ActionEntry } from './App';
 import { ExtensionController } from './ExtensionController';
@@ -32,11 +34,16 @@ import { ExtensionController } from './ExtensionController';
 export type AgentFlowStage =
   | 'idle'
   | 'observing'
+  | 'understanding'
   | 'planning'
+  | 'proposing'
+  | 'validating'
+  | 'authorizing'
   | 'generating'
   | 'executing'
   | 'verifying'
   | 'committing'
+  | 'reobserving'
   | 'completed'
   | 'partial'
   | 'blocked';
@@ -204,7 +211,9 @@ function retainedValueLength(snapshot: Awaited<ReturnType<ExtensionController['e
 
 function failurePhaseForStage(stage: string): Parameters<AgentTrace['emit']>[0]['phase'] {
   if (stage.includes('OBSERVING')) return 'PAGE_OBSERVATION';
+  if (stage.includes('UNDERSTANDING')) return 'CONTENT_EXTRACTION';
   if (stage.includes('PLANNING')) return 'SLM_PLANNING';
+  if (stage.includes('AUTHORIZ')) return 'AUTHORIZATION';
   if (stage.includes('GENERATING')) return 'CONTENT_GENERATION';
   if (stage.includes('READINESS')) return 'SUBMISSION_READINESS';
   if (stage.includes('SUBMITTING')) return 'COMMIT';
@@ -364,6 +373,7 @@ export function useAgentActions() {
       trace.emit({ level: 'DEBUG', phase: 'SLM_PLANNING', event: 'GENERAL_ACTION_PLAN_REQUESTED', message: 'Requesting the next guarded general-page action.', details: { stepIndex: step, maximumSteps: maximumModelSteps } });
       const plan = await planActions(goal, { controller, completedActions, blockedActions });
       if (plan.status !== 'ready') throw new Error(plan.status === 'blocked' ? plan.domError : 'Enter a task goal.');
+      setFlow({ stage: 'proposing', label: '4. Proposing the next action', detail: 'The model is converting the current DOM-grounded plan into a structured action proposal.' });
       const inference = await inferPlannedAction(plan);
       const targetId = 'targetId' in inference.proposal ? inference.proposal.targetId : undefined;
       const targetLabel = targetId
@@ -380,13 +390,22 @@ export function useAgentActions() {
         return;
       }
       actionAttempts.set(fingerprint, attempts + 1);
+      setFlow({ stage: 'validating', label: '5. Validating and authorizing the action', detail: 'The proposal is being structurally validated and checked against the current capability policy.' });
+      setFlow({ stage: 'authorizing', label: '6. Authorizing the action', detail: 'The validated action is being checked against the live DOM snapshot and capability policy.' });
       const execution = await executeProposalSafely(inference.proposal, plan, controller, {
-        onEvent: (event) => traceProposalExecution(trace, event, targetLabel),
+        onEvent: (event) => {
+          traceProposalExecution(trace, event, targetLabel);
+          if (event.stage === 'EXECUTION_STARTED') {
+            setFlow({ stage: 'executing', label: '7. Executing the action', detail: 'The validated proposal is now being carried out against the live page.' });
+          }
+        },
       });
       addEntry({ status: execution.allowed ? 'APPROVED' : 'BLOCKED', action: formatProposal(inference.proposal), capability: inference.proposal.type, note: execution.allowed ? 'Executed after structured-output and capability validation.' : `Action was blocked: ${execution.reasonCode}` }, execution.allowed ? 'A' : 'W');
       if (execution.allowed) {
+        setContentResult(null);
         consecutiveBlockedActions = 0;
         completedActions.push(fingerprint);
+        setFlow({ stage: 'reobserving', label: '6. Re-observing the page', detail: 'A fresh DOM snapshot will be taken before the next action or completion check.' });
       } else {
         blockedActions.push(fingerprint);
         consecutiveBlockedActions += 1;
@@ -406,15 +425,15 @@ export function useAgentActions() {
   const run = useCallback(async (request: AgentRunRequest) => {
     const trace = createAgentTrace();
     trace.emit({ level: 'INFO', phase: 'RUN', event: 'RUN_REQUESTED', message: 'An agent run was requested.', details: { fieldCount: request.fields?.length ?? 0 } });
-    const normalizedGoal = request.goal.trim();
+    let normalizedGoal = request.goal.trim();
     if (!normalizedGoal) {
       trace.emit({ level: 'WARN', phase: 'COMPLETE', event: 'RUN_REJECTED_EMPTY_GOAL', message: 'The run was rejected because the task instruction was empty.', reasonCode: 'EMPTY_GOAL' });
       setEntries([]); setPrompt(null); setPromptDetails(null); setPlanSource(null); setContentResult(null); setFlow(IDLE_FLOW); return;
     }
     const promptMode = classifyPromptMode(normalizedGoal);
-    // The content-display branch is fully deterministic: it extracts, filters,
-    // and renders page content without the SLM, so it must not be gated behind
-    // model readiness. Only the browser/action flow requires the local SLM.
+    // Browser-action and mixed tasks require the local SLM. Pure content
+    // requests still flow through the content subsystem and may prepare the
+    // model on demand, so they are allowed to start from an unprepared state.
     if (promptMode !== 'CONTENT' && modelManager.getState().status !== 'ready') {
       setFlow({ stage: 'blocked', label: 'Local SLM is not ready', detail: 'Download and prepare the local model before starting a task.' });
       addEntry({ status: 'BLOCKED', action: 'LOCAL SLM NOT READY', capability: 'CONTEXT', note: 'Task execution did not start. Prepare the local model first so the prompt is actually planned by the SLM.' }, 'W');
@@ -467,18 +486,107 @@ export function useAgentActions() {
       trace.emit({ level: 'INFO', phase: 'PAGE_OBSERVATION', event: 'ACTIVE_PAGE_BOUND', message: 'The active webpage was pinned for this run.' });
       addEntry({ status: 'APPROVED', action: 'OBSERVED CURRENT WEBPAGE', capability: 'CONTEXT', note: `Pinned this run to ${activePage.title || activePage.url}.` });
 
-      if (promptMode === 'CONTENT') {
-        setFlow({ stage: 'executing', label: '5. Reading and filtering page content', detail: 'The instruction is a content request; the semantic content snapshot is extracted, filtered against the prompt, and rendered in the content panel. The SLM task planner and browser actions are not used for this branch.' });
-        currentStage = 'CONTENT EXTRACTION';
-        trace.emit({ level: 'INFO', phase: 'CONTENT_EXTRACTION', event: 'CONTENT_EXTRACTION_STARTED', message: 'Routing to the deterministic content-display branch for a content request.' });
-        const contentSnapshot = await controller.extractContentSnapshot();
-        addEntry({ status: 'APPROVED', action: 'READ CONTENT FROM PAGE', capability: 'CONTEXT', note: `Extracted ${contentSnapshot.blocks.length} semantic block(s) from "${contentSnapshot.title}".` });
-        trace.emit({ level: 'INFO', phase: 'CONTENT_EXTRACTION', event: 'CONTENT_EXTRACTION_SUCCEEDED', message: 'The semantic content snapshot was extracted for the content request.', snapshotId: contentSnapshot.snapshotId, details: { blockCount: contentSnapshot.blocks.length } });
-        const result = buildContentModeResult(normalizedGoal, contentSnapshot);
-        setContentResult(result);
-        setFlow({ stage: 'completed', label: 'Task completed', detail: `Filtered content is shown in the content panel${result.filter.filtered ? '' : ` (${result.filter.reason ?? 'full content tree shown'})`}.` });
-        finish('INFO', 'RUN_COMPLETED', 'The content-display task completed.', undefined, { blockCount: result.filter.blocks.length });
+      const contentOps = createDefaultContentUnderstandingOperations(controller, modelManager);
+      setFlow({ stage: 'understanding', label: '2. Understanding the task and page content', detail: 'The task is routed deterministically; content requests use the content subsystem, and mixed requests can gate browser actions on page evidence.' });
+      currentStage = 'UNDERSTANDING TASK';
+      trace.emit({ level: 'INFO', phase: 'CONTENT_EXTRACTION', event: 'CONTENT_PREVIEW_REQUESTED', message: 'Routing the task through the content understanding subsystem when needed.' });
+      let preflight = await prepareAgentTask(normalizedGoal, { contentOps });
+      if (preflight.contentResult) {
+        trace.emit({
+          level: 'INFO',
+          phase: 'CONTENT_EXTRACTION',
+          event: 'CONTENT_PREVIEW_READY',
+          message: 'The content subsystem returned a grounded result.',
+          details: { task: preflight.contentResult.task, queryLength: preflight.contentResult.query.length },
+        });
+        addEntry({
+          status: 'APPROVED',
+          action: preflight.route.mode === 'CONTENT_ONLY' ? 'UNDERSTOOD PAGE CONTENT' : 'RETRIEVED PAGE EVIDENCE',
+          capability: 'READ',
+          note: preflight.route.mode === 'CONTENT_ONLY'
+            ? 'The request was answered by the content subsystem before any browser action was considered.'
+            : 'The content subsystem retrieved page evidence for the mixed task preflight.',
+        });
+        try {
+          const contentSnapshot = await controller.extractContentSnapshot();
+          const result = buildContentModeResult(preflight.contentResult.query || normalizedGoal, contentSnapshot);
+          setContentResult(result);
+        } catch (error) {
+          trace.emit({ level: 'WARN', phase: 'CONTENT_EXTRACTION', event: 'CONTENT_DISPLAY_REFRESH_FAILED', message: 'The legacy content display snapshot could not be refreshed.', error });
+        }
+      }
+      if (preflight.decisionResult) {
+        trace.emit({
+          level: 'INFO',
+          phase: 'CONTENT_EXTRACTION',
+          event: 'CONTENT_DECISION_READY',
+          message: 'The page evidence was checked before authorizing the browser branch.',
+          details: { evidenceCount: preflight.decisionResult.result.evidence.length },
+        });
+      }
+      if (preflight.status === 'content') {
+        setFlow({ stage: 'completed', label: 'Task completed', detail: 'The request was answered entirely by the content subsystem.' });
+        finish('INFO', 'RUN_COMPLETED', 'The content-understanding task completed.', undefined, {
+          task: preflight.contentResult?.task ?? 'SUMMARIZE',
+        });
         return;
+      }
+      if (preflight.status === 'blocked') {
+        setFlow({ stage: 'blocked', label: 'Task blocked safely', detail: preflight.blockedReason ?? 'The task could not proceed safely.' });
+        addEntry({
+          status: 'BLOCKED',
+          action: 'CONTENT PRE-FLIGHT BLOCKED',
+          capability: 'READ',
+          note: preflight.blockedReason ?? 'The mixed task did not produce enough evidence for safe browser execution.',
+        }, 'W');
+        finish('WARN', 'RUN_BLOCKED_NO_EVIDENCE', preflight.blockedReason ?? 'The mixed task was blocked.', preflight.blockedCode ?? 'INSUFFICIENT_EVIDENCE');
+        return;
+      }
+      if (preflight.browserGoal && preflight.browserGoal !== normalizedGoal) {
+        normalizedGoal = preflight.browserGoal;
+      }
+      const refreshedPage = await controller.bindToActivePage();
+      if (refreshedPage.url !== activePage.url || refreshedPage.title !== activePage.title) {
+        trace.emit({
+          level: 'WARN',
+          phase: 'PAGE_OBSERVATION',
+          event: 'PAGE_CHANGED_BEFORE_ACTIONS',
+          message: 'The page changed before browser execution. Refreshing the content preflight.',
+          details: { previousUrl: activePage.url, currentUrl: refreshedPage.url },
+        });
+        activePage = refreshedPage;
+        setFlow({ stage: 'understanding', label: '2. Re-checking the page', detail: 'The page changed before browser execution, so the content preflight is being refreshed.' });
+        preflight = await prepareAgentTask(normalizedGoal, { contentOps });
+        if (preflight.contentResult) {
+          try {
+            const contentSnapshot = await controller.extractContentSnapshot();
+            const result = buildContentModeResult(preflight.contentResult.query || normalizedGoal, contentSnapshot);
+            setContentResult(result);
+          } catch (error) {
+            trace.emit({ level: 'WARN', phase: 'CONTENT_EXTRACTION', event: 'CONTENT_DISPLAY_REFRESH_FAILED', message: 'The legacy content display snapshot could not be refreshed.', error });
+          }
+        }
+        if (preflight.status === 'content') {
+          setFlow({ stage: 'completed', label: 'Task completed', detail: 'The request was answered entirely by the refreshed content preflight.' });
+          finish('INFO', 'RUN_COMPLETED', 'The content-understanding task completed after a page refresh.', undefined, {
+            task: preflight.contentResult?.task ?? 'SUMMARIZE',
+          });
+          return;
+        }
+        if (preflight.status === 'blocked') {
+          setFlow({ stage: 'blocked', label: 'Task blocked safely', detail: preflight.blockedReason ?? 'The refreshed page did not provide enough evidence to proceed safely.' });
+          addEntry({
+            status: 'BLOCKED',
+            action: 'CONTENT PRE-FLIGHT BLOCKED',
+            capability: 'READ',
+            note: preflight.blockedReason ?? 'The refreshed page did not produce enough evidence for safe browser execution.',
+          }, 'W');
+          finish('WARN', 'RUN_BLOCKED_NO_EVIDENCE', preflight.blockedReason ?? 'The refreshed mixed task was blocked.', preflight.blockedCode ?? 'INSUFFICIENT_EVIDENCE');
+          return;
+        }
+        if (preflight.browserGoal && preflight.browserGoal !== normalizedGoal) {
+          normalizedGoal = preflight.browserGoal;
+        }
       }
 
       currentStage = 'PLANNING';
@@ -563,6 +671,9 @@ export function useAgentActions() {
         setFlow(result.success
           ? { stage: 'completed', label: 'Task completed', detail: workflowSubmit ? 'The mail adapter confirmed the requested send operation.' : 'The mail draft fields were filled and verified.' }
           : { stage: 'blocked', label: 'Mail execution failed', detail: result.error });
+        if (result.success) {
+          setContentResult(null);
+        }
         addEntry({ status: result.success ? 'APPROVED' : 'BLOCKED', action: workflowSubmit ? 'COMPOSE AND SEND EMAIL' : 'COMPOSE EMAIL DRAFT', capability: workflowSubmit ? 'CLICK' : 'TYPE', note: result.success ? 'The dedicated mail-composer adapter verified all fields and the requested commit state.' : result.error }, result.success ? 'A' : 'W');
         finish(result.success ? 'INFO' : 'ERROR', result.success ? 'RUN_COMPLETED' : 'RUN_BLOCKED_MAIL_EXECUTION', result.success ? 'The mail-composer task completed.' : 'The mail-composer task failed.', result.success ? undefined : result.error);
         return;
@@ -592,14 +703,22 @@ export function useAgentActions() {
 
         const plan = createDeterministicExecutionPlan(normalizedGoal, currentSnapshot);
         const proposal = createActionProposal(resolution.action, plan.request.requestId, currentSnapshot.snapshotId);
+        currentStage = 'AUTHORIZING ACTION';
+        setFlow({ stage: 'authorizing', label: '6. Authorizing the action', detail: 'The proposed action is being validated against the live snapshot and capability policy.' });
         const execution = await executeProposalSafely(proposal, plan, controller, {
-          onEvent: (event) => traceProposalExecution(trace, event, resolution.field.field),
+          onEvent: (event) => {
+            traceProposalExecution(trace, event, resolution.field.field);
+            if (event.stage === 'EXECUTION_STARTED') {
+              setFlow({ stage: 'executing', label: '7. Executing validated field steps', detail: 'The proposed field write is now being carried out against the live page.' });
+            }
+          },
         });
         if (!execution.allowed) {
           failedFields += 1;
           addEntry({ status: completedFields > 0 ? 'PARTIAL' : 'BLOCKED', action: formatProposal(proposal), capability: proposal.type, note: `Field action was blocked: ${execution.reasonCode}` }, 'W');
           continue;
         }
+        setContentResult(null);
         let verified = false;
         let latestSnapshot = currentSnapshot;
         if (canTrustExecutionResult(proposal, resolution.field.value, execution.result)) {
@@ -640,12 +759,20 @@ export function useAgentActions() {
           const retryResolution = resolveSuppliedFormField(retrySnapshot, resolution.field, index);
           trace.emit({ level: retryResolution.status === 'action' ? 'INFO' : 'WARN', phase: 'TARGET_RESOLUTION', event: 'RETRY_TARGET_RESOLVED', message: `Retry target resolution returned ${retryResolution.status}.`, snapshotId: retrySnapshot.snapshotId, targetId: retryResolution.targetId, targetLabel: resolution.field.field, details: { retry: true } });
           if (retryResolution.status === 'action' && retryResolution.action?.type === 'TYPE') {
-            const retryPlan = createDeterministicExecutionPlan(normalizedGoal, retrySnapshot);
-            const retryProposal = createActionProposal(retryResolution.action, retryPlan.request.requestId, retrySnapshot.snapshotId);
-            const retryExecution = await executeProposalSafely(retryProposal, retryPlan, controller, {
-              onEvent: (event) => traceProposalExecution(trace, event, resolution.field.field),
-            });
+          const retryPlan = createDeterministicExecutionPlan(normalizedGoal, retrySnapshot);
+          const retryProposal = createActionProposal(retryResolution.action, retryPlan.request.requestId, retrySnapshot.snapshotId);
+           currentStage = 'AUTHORIZING ACTION';
+           setFlow({ stage: 'authorizing', label: '6. Authorizing the retry', detail: 'The retry proposal is being validated against the refreshed snapshot and capability policy.' });
+           const retryExecution = await executeProposalSafely(retryProposal, retryPlan, controller, {
+            onEvent: (event) => {
+              traceProposalExecution(trace, event, resolution.field.field);
+              if (event.stage === 'EXECUTION_STARTED') {
+                setFlow({ stage: 'executing', label: '7. Executing the retry', detail: 'The retry write is now being carried out against the live page.' });
+              }
+            },
+          });
             if (retryExecution.allowed) {
+              setContentResult(null);
               await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE_MS));
               const retryFresh = await extractSnapshotWithTrace(
                 controller,
@@ -705,17 +832,26 @@ export function useAgentActions() {
         return;
       }
       currentStage = 'SUBMITTING';
+      setFlow({ stage: 'authorizing', label: '8. Authorizing the commit', detail: 'The submit/send action is being checked against the current snapshot and policy before execution.' });
       setFlow({ stage: 'committing', label: '8. Performing the explicit commit', detail: 'The submit/send action is capability-gated and must be confirmed by the page.' });
       trace.emit({ level: 'INFO', phase: 'COMMIT', event: 'COMMIT_STARTED', message: 'Executing the explicitly authorized form commit.', actionType: submitAction.type, ...('targetId' in submitAction ? { targetId: submitAction.targetId } : {}) });
       const submitPlan = createDeterministicExecutionPlan(`${normalizedGoal} submit`, submitSnapshot);
       const proposal = createActionProposal(submitAction, submitPlan.request.requestId, submitSnapshot.snapshotId);
       const execution = await executeProposalSafely(proposal, submitPlan, controller, {
         confirmFormSubmission: true,
-        onEvent: (event) => traceProposalExecution(trace, event, 'Submit'),
+        onEvent: (event) => {
+          traceProposalExecution(trace, event, 'Submit');
+          if (event.stage === 'EXECUTION_STARTED') {
+            setFlow({ stage: 'executing', label: '9. Executing the commit', detail: 'The confirmed commit is now being performed against the live page.' });
+          }
+        },
       });
       setFlow(execution.allowed
         ? { stage: 'completed', label: 'Task completed', detail: 'The page confirmed the requested submission.' }
         : { stage: 'blocked', label: 'Submission was not confirmed', detail: `The page did not confirm the commit: ${execution.reasonCode}` });
+      if (execution.allowed) {
+        setContentResult(null);
+      }
       addEntry({ status: execution.allowed ? 'APPROVED' : completedFields > 0 ? 'PARTIAL' : 'BLOCKED', action: execution.allowed ? 'FORM SUBMISSION CONFIRMED' : 'FORM SUBMISSION NOT CONFIRMED', capability: 'CLICK', note: execution.allowed ? 'Requested fields were completed and the page confirmed submission.' : `Completed field work was preserved. Submission failed: ${execution.reasonCode}` }, execution.allowed ? 'A' : 'W');
       finish(execution.allowed ? 'INFO' : 'ERROR', execution.allowed ? 'RUN_COMPLETED' : 'RUN_BLOCKED_COMMIT_NOT_CONFIRMED', execution.allowed ? 'The page confirmed the requested submission.' : 'The page did not confirm the requested submission.', execution.allowed ? undefined : execution.reasonCode, { completedFields, failedFields, commit: 'SUBMIT' });
     } catch (error) {

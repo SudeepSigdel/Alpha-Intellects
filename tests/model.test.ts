@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { LocalTransformersModel, ModelError, MockModel, validateModelRequest } from '../src/model';
 import { resolveTransformersModelSource } from '../src/model/LocalTransformersModel';
@@ -124,6 +124,30 @@ test('local transformers remains compatible when a request carries a snapshot', 
   });
 
   expect(response.text).toBe('generated text');
+  await model.dispose();
+});
+
+test('local transformers uses an explicit prompt when provided', async () => {
+  const pipeline = vi.fn(async (input: string) => {
+    expect(input).toBe('EXACT PROMPT');
+    return 'generated text';
+  });
+  const model = new LocalTransformersModel(
+    {},
+    async () => pipeline,
+  );
+
+  await model.initialize();
+
+  const response = await model.generate({
+    task: 'Fallback task',
+    context: 'Fallback context',
+    prompt: 'EXACT PROMPT',
+    snapshot: requestSnapshot,
+  });
+
+  expect(response.text).toBe('generated text');
+  expect(pipeline).toHaveBeenCalledOnce();
   await model.dispose();
 });
 

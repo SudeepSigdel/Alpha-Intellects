@@ -14,7 +14,8 @@
     "lint": "eslint .",
     "check": "npm run typecheck && npm test && npm run lint",
     "prepare:model-runtime": "node scripts/prepare-model-runtime.mjs",
-    "test:model": "node scripts/test-model.mjs"
+    "test:model": "node scripts/test-model.mjs",
+    "evaluate:retrieval": "node scripts/evaluate-retrieval.mjs"
   },
   "engines": {
     "node": ">=22.12.0",

@@ -1,11 +1,15 @@
 import type { ContentSnapshot } from './content-schema';
 import type { DOMSnapshot } from './dom-schema';
+import type { PageContentSnapshot } from './page-content-schema';
+import type { ContentHighlightResult } from '../content/content-highlighter';
 
 export const EXTENSION_MESSAGE_TYPES = {
   HEALTH_CHECK: 'HEALTH_CHECK',
   EXECUTE_SCRIPT: 'AEGIS_EXECUTE_SCRIPT',
   EXTRACT_DOM: 'EXTRACT_DOM',
   EXTRACT_CONTENT: 'EXTRACT_CONTENT',
+  EXTRACT_PAGE_CONTENT: 'EXTRACT_PAGE_CONTENT',
+  HIGHLIGHT_CONTENT_BLOCKS: 'HIGHLIGHT_CONTENT_BLOCKS',
 } as const;
 
 export type ExtensionMessageType =
@@ -107,4 +111,49 @@ export interface ExtractContentFailureResponse {
 
 export type ExtractContentResponse = ExtractContentSuccessResponse | ExtractContentFailureResponse;
 
-export type ContentScriptMessage = HealthCheckRequest | ExtractDomRequest | ExtractContentRequest;
+export interface ExtractPageContentRequest {
+  type: typeof EXTENSION_MESSAGE_TYPES.EXTRACT_PAGE_CONTENT;
+  tabId: number;
+}
+
+export interface ExtractPageContentSuccessResponse {
+  ok: true;
+  snapshot: PageContentSnapshot;
+}
+
+export interface ExtractPageContentFailureResponse {
+  ok: false;
+  error: string;
+}
+
+export type ExtractPageContentResponse = ExtractPageContentSuccessResponse | ExtractPageContentFailureResponse;
+
+export interface HighlightContentBlocksRequest {
+  type: typeof EXTENSION_MESSAGE_TYPES.HIGHLIGHT_CONTENT_BLOCKS;
+  tabId: number;
+  blockIds: readonly string[];
+  snapshotId: string;
+  attributeName?: string;
+  highlightDurationMs?: number;
+}
+
+export interface HighlightContentBlocksSuccessResponse {
+  ok: true;
+  result: ContentHighlightResult;
+}
+
+export interface HighlightContentBlocksFailureResponse {
+  ok: false;
+  error: string;
+}
+
+export type HighlightContentBlocksResponse =
+  | HighlightContentBlocksSuccessResponse
+  | HighlightContentBlocksFailureResponse;
+
+export type ContentScriptMessage =
+  | HealthCheckRequest
+  | ExtractDomRequest
+  | ExtractContentRequest
+  | ExtractPageContentRequest
+  | HighlightContentBlocksRequest;

@@ -4,7 +4,7 @@ const ACTION_VERBS =
   /\b(?:click|double[-\s]?click|tap|press|type|enter|fill|input|select|choose|pick|set|check|uncheck|toggle|submit|send|compose|draft|deliver|navigate|go to|open|scroll|drag|drop|hover|focus|refresh|reload|download|upload|delete|remove|clear|close|login|log in|sign in|sign up|register|search for|look up|find the field|find the button|press enter)\b/i;
 
 const CONTENT_VERBS =
-  /\b(?:summariz|summaris|read|extract|explain|describe|overview|outline|tell me about|what is|what are|what's|meaning|mean|key points|main points|main idea|tldr|list the|list all|compare|analy[sz]|interpret|translate|define|understand|paraphrase|rewrite|preview|contents? of|index|highlight|gist|digest)\b/i;
+  /\b(?:summariz(?:e|e)?|summaris(?:e|e)?|read|extract|explain|describe|overview|outline|tell me about|what is|what are|what's|meaning|mean|key points|main points|main idea|tldr|list the|list all|compare|analy[sz]|interpret|translate|define|understand|paraphrase|rewrite|preview|contents? of|index|highlight|gist|digest)\b/i;
 
 const CONTENT_NOUNS =
   /\b(?:content|article|text|paragraph|page|document|section|heading|table|quote|list|main body|body text|information|details?|points?|highlights?|summary|overview|answer)\b/i;

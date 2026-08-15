@@ -76,6 +76,14 @@ function emitExecutionEvent(options: ProposalExecutionOptions, event: ProposalEx
   try { options.onEvent?.(event); } catch { /* Tracing cannot affect execution. */ }
 }
 
+function snapshotFingerprint(snapshot: DOMSnapshot): string {
+  return JSON.stringify({
+    url: snapshot.url,
+    title: snapshot.title,
+    elements: snapshot.elements,
+  });
+}
+
 export async function executeProposalSafely(
   proposal: ActionProposal,
   plan: ReadyPlanningResult,
@@ -101,6 +109,29 @@ export async function executeProposalSafely(
     stage: 'ACTION_VALIDATED', actionType: validation.action.type,
     ...('targetId' in validation.action ? { targetId: validation.action.targetId } : {}),
   });
+
+  let liveSnapshot: DOMSnapshot;
+  try {
+    liveSnapshot = await controller.extractDOMSnapshot();
+  } catch {
+    emitExecutionEvent(options, {
+      stage: 'ACTION_REJECTED',
+      actionType: validation.action.type,
+      ...('targetId' in validation.action ? { targetId: validation.action.targetId } : {}),
+      reasonCode: 'DOM_EXTRACTION_FAILED',
+    });
+    return { allowed: false, reasonCode: 'DOM_EXTRACTION_FAILED' };
+  }
+
+  if (snapshotFingerprint(liveSnapshot) !== snapshotFingerprint(plan.request.snapshot)) {
+    emitExecutionEvent(options, {
+      stage: 'ACTION_REJECTED',
+      actionType: validation.action.type,
+      ...('targetId' in validation.action ? { targetId: validation.action.targetId } : {}),
+      reasonCode: 'STALE_SNAPSHOT',
+    });
+    return { allowed: false, reasonCode: 'STALE_SNAPSHOT' };
+  }
 
   const decision = authorizeAction(
     validation.action,

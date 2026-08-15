@@ -8,9 +8,15 @@ import {
   type ExtractContentResponse,
   type ExtractDomRequest,
   type ExtractDomResponse,
+  type ExtractPageContentRequest,
+  type ExtractPageContentResponse,
+  type HighlightContentBlocksRequest,
+  type HighlightContentBlocksResponse,
 } from '../contracts/extension-message-schema';
 import type { ContentSnapshot } from '../contracts/content-schema';
 import type { DOMSnapshot } from '../contracts/dom-schema';
+import type { PageContentSnapshot } from '../contracts/page-content-schema';
+import type { ContentHighlightResult } from '../content/content-highlighter';
 
 const TARGET_ATTRIBUTE = 'data-browser-interactive-id';
 
@@ -283,6 +289,54 @@ export class ExtensionController {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown runtime error';
       throw new Error(`Could not extract content snapshot: ${message}`, { cause: error });
+    }
+  }
+
+  async extractPageContentSnapshot(): Promise<PageContentSnapshot> {
+    try {
+      const tabId = await this.getActiveTabId();
+      const response = await this.sendRuntimeMessage<ExtractPageContentRequest, ExtractPageContentResponse>({
+        type: EXTENSION_MESSAGE_TYPES.EXTRACT_PAGE_CONTENT,
+        tabId,
+      });
+
+      if (!response.ok) {
+        if (response.error === 'No response from content script') {
+          throw new Error('The active tab has no content script. Open a regular webpage in the active tab and try again.');
+        }
+
+        throw new Error(response.error ?? 'Unknown page content extraction failure');
+      }
+
+      return response.snapshot;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown runtime error';
+      throw new Error(`Could not extract page content snapshot: ${message}`, { cause: error });
+    }
+  }
+
+  async highlightContentBlocks(blockIds: readonly string[], snapshotId: string): Promise<ContentHighlightResult> {
+    try {
+      const tabId = await this.getActiveTabId();
+      const response = await this.sendRuntimeMessage<HighlightContentBlocksRequest, HighlightContentBlocksResponse>({
+        type: EXTENSION_MESSAGE_TYPES.HIGHLIGHT_CONTENT_BLOCKS,
+        tabId,
+        blockIds,
+        snapshotId,
+      });
+
+      if (!response.ok) {
+        if (response.error === 'No response from content script') {
+          throw new Error('The active tab has no content script. Open a regular webpage in the active tab and try again.');
+        }
+
+        throw new Error(response.error ?? 'Unknown highlight failure');
+      }
+
+      return response.result;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown runtime error';
+      throw new Error(`Could not highlight page content: ${message}`, { cause: error });
     }
   }
 

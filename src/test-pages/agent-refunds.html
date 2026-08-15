@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Refund Policy</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Inter, Arial, Helvetica, sans-serif;
+        background: #f7f3eb;
+        color: #1f2937;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(circle at top left, rgba(255, 255, 255, 0.94), transparent 40%),
+          linear-gradient(180deg, #faf4e9 0%, #ecf4ff 100%);
+      }
+
+      main {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 32px 20px 72px;
+      }
+
+      .card {
+        border: 1px solid rgba(31, 41, 55, 0.12);
+        border-radius: 24px;
+        background: rgba(255, 255, 255, 0.9);
+        box-shadow: 0 24px 70px rgba(31, 41, 55, 0.08);
+        overflow: hidden;
+      }
+
+      header, section {
+        padding: 28px;
+      }
+
+      header {
+        border-bottom: 1px solid rgba(31, 41, 55, 0.08);
+      }
+
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      a {
+        color: #0f766e;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      a:hover { text-decoration: underline; }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 12px;
+      }
+
+      th, td {
+        padding: 12px 14px;
+        border-bottom: 1px solid rgba(31, 41, 55, 0.08);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 16px;
+      }
+
+      .button-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(15, 23, 42, 0.16);
+        background: #111827;
+        color: #fff;
+      }
+
+      ul {
+        margin: 12px 0 0;
+        padding-left: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="card">
+        <header>
+          <h1>Refund Policy</h1>
+          <p>
+            This page explains when a customer can request a refund and what conditions apply.
+          </p>
+          <nav aria-label="Primary">
+            <a data-browser-target="refunds-home-link" href="/test-pages/agent-home.html">Home</a>
+            <a data-browser-target="refunds-pricing-link" href="/test-pages/agent-pricing.html">Pricing</a>
+            <a data-browser-target="refunds-settings-link" href="/test-pages/agent-settings.html">Settings</a>
+          </nav>
+        </header>
+
+        <section>
+          <h2>Refund window</h2>
+          <p>
+            Customers may request a refund within 30 days of purchase if the subscription has not
+            been materially used.
+          </p>
+          <ul>
+            <li>Refund requests must be filed from the original account.</li>
+            <li>Annual plans are reviewed before the refund is approved.</li>
+            <li>Processing usually takes five to seven business days.</li>
+          </ul>
+
+          <table aria-label="Refund timings">
+            <thead>
+              <tr>
+                <th>Scenario</th>
+                <th>Refund available?</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Within 30 days</td>
+                <td>Yes</td>
+              </tr>
+              <tr>
+                <td>After 30 days</td>
+                <td>No</td>
+              </tr>
+              <tr>
+                <td>Materially used subscription</td>
+                <td>No</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="actions">
+            <a class="button-link" data-browser-target="refund-open-form" href="/test-pages/agent-settings.html">Open refund form</a>
+            <a class="button-link" data-browser-target="refund-return-link" href="/test-pages/agent-pricing.html">Return to pricing</a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

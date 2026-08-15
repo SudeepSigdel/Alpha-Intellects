@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global console, process */
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';

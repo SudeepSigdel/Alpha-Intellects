@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 
 import { classifyPromptMode } from '../content/extraction-router';
+import { ContentUnderstandingPanel } from './ContentUnderstandingPanel';
 import { useAgentActions } from './useAgentActions';
 
 type ActionStatus = 'PROPOSED' | 'APPROVED' | 'PARTIAL' | 'BLOCKED';
@@ -19,7 +20,6 @@ export type ActionEntry = {
 const ALLOWED_CAPABILITIES: Capability[] = ['CLICK', 'TYPE', 'SELECT', 'SCROLL', 'NAVIGATE'];
 
 const RESTRICTED_CAPABILITIES: Capability[] = ['UPLOAD', 'PAYMENT', 'FILE_READ'];
-
 const STATUS_STYLES: Record<ActionStatus, { badge: string; dot: string }> = {
   PROPOSED: {
     badge: 'bg-amber-400/10 text-amber-300 ring-amber-400/30',
@@ -78,16 +78,18 @@ function App() {
   const flowSteps = contentMode
     ? [
         ['Observe', ['observing']],
-        ['Extract', ['executing']],
-        ['Filter', ['executing']],
+        ['Understand', ['understanding']],
         ['Display', ['completed']],
       ] as const
     : [
         ['Observe', ['observing']],
-        ['SLM plan', ['planning']],
-        ['Generate', ['generating']],
+        ['Understand', ['understanding']],
+        ['Plan', ['planning']],
+        ['Propose', ['proposing', 'generating']],
+        ['Validate', ['validating', 'verifying']],
+        ['Authorize', ['authorizing', 'committing']],
         ['Execute', ['executing']],
-        ['Verify', ['verifying', 'committing']],
+        ['Re-observe', ['reobserving']],
         ['Finish', ['completed', 'partial', 'blocked']],
       ] as const;
 
@@ -162,6 +164,8 @@ function App() {
           <p className="mt-2 text-[11px] text-zinc-600">The executable WASM ships with AegisWeb. Model weights are downloaded once and cached in IndexedDB.</p>
         </section>
 
+        <ContentUnderstandingPanel />
+
         <section className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
           <div className="rounded-md border border-emerald-400/20 bg-emerald-400/5 px-3 py-2.5">
             <div className="flex items-center gap-2 text-sm font-medium text-emerald-300">
@@ -189,7 +193,7 @@ function App() {
 
           {!modelReady && !contentPrompt ? (
             <p className="mt-2 rounded-md border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-xs text-amber-300">
-              Prepare the local model first. AegisWeb requires the local SLM for browser-action planning and for any generated field content. Content requests (summarize, read, extract) run without the model.
+              Prepare the local model first. AegisWeb requires the local SLM for browser-action planning and for content understanding. Read-only page filtering still works when you just want the deterministic content display.
             </p>
           ) : null}
 
@@ -220,13 +224,13 @@ function App() {
               {flow.stage.toUpperCase()}
             </span>
           </div>
-          <div className="mt-3 grid grid-cols-6 gap-1">
+          <div className={`mt-3 grid gap-1 ${contentMode ? 'grid-cols-3' : 'grid-cols-4 sm:grid-cols-8'}`}>
             {flowSteps.map(([label, stages], index) => {
               const active = (stages as readonly string[]).includes(flow.stage);
               const terminal = flow.stage === 'completed' || flow.stage === 'partial' || flow.stage === 'blocked';
               return (
                 <div key={label} className="min-w-0 text-center">
-                  <div className={`mx-auto h-1.5 rounded-full ${active ? (flow.stage === 'blocked' ? 'bg-red-400' : flow.stage === 'partial' ? 'bg-sky-400' : 'bg-emerald-400') : terminal && index < 5 ? 'bg-emerald-400/40' : 'bg-zinc-700'}`} />
+                  <div className={`mx-auto h-1.5 rounded-full ${active ? (flow.stage === 'blocked' ? 'bg-red-400' : flow.stage === 'partial' ? 'bg-sky-400' : 'bg-emerald-400') : terminal && index < flowSteps.length - 1 ? 'bg-emerald-400/40' : 'bg-zinc-700'}`} />
                   <span className={`mt-1 block truncate text-[9px] ${active ? 'text-zinc-200' : 'text-zinc-600'}`}>{label}</span>
                 </div>
               );
