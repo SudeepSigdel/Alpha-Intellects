@@ -1,4 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
+
+import { classifyPromptMode } from '../content/extraction-router';
+import { useAgentActions } from './useAgentActions';
 
 type ActionStatus = 'PROPOSED' | 'APPROVED' | 'PARTIAL' | 'BLOCKED';
 
@@ -16,10 +19,6 @@ export type ActionEntry = {
 const ALLOWED_CAPABILITIES: Capability[] = ['CLICK', 'TYPE', 'SELECT', 'SCROLL', 'NAVIGATE'];
 
 const RESTRICTED_CAPABILITIES: Capability[] = ['UPLOAD', 'PAYMENT', 'FILE_READ'];
-
-import { useState } from 'react';
-
-import { useAgentActions } from './useAgentActions';
 
 const STATUS_STYLES: Record<ActionStatus, { badge: string; dot: string }> = {
   PROPOSED: {
@@ -69,19 +68,28 @@ function modelRecoveryHint(error?: string): string | null {
 
 function App() {
   const [goal, setGoal] = useState('');
-  const { entries, prompt, promptDetails, planSource, flow, busy, modelState, setupModel, selectModel, modelOptions, selectedModelId, run, clear } = useAgentActions();
+  const { entries, prompt, promptDetails, contentResult, planSource, flow, busy, modelState, setupModel, selectModel, modelOptions, selectedModelId, run, clear } = useAgentActions();
   const modelBusy = modelState.status === 'checking' || modelState.status === 'downloading' || modelState.status === 'initializing';
   const modelReady = modelState.status === 'ready';
   const recoveryHint = modelRecoveryHint(modelState.error);
-  const canRun = modelReady && !busy && goal.trim().length > 0;
-  const flowSteps = [
-    ['Observe', ['observing']],
-    ['SLM plan', ['planning']],
-    ['Generate', ['generating']],
-    ['Execute', ['executing']],
-    ['Verify', ['verifying', 'committing']],
-    ['Finish', ['completed', 'partial', 'blocked']],
-  ] as const;
+  const contentPrompt = goal.trim().length > 0 && classifyPromptMode(goal) === 'CONTENT';
+  const contentMode = contentResult !== null;
+  const canRun = (modelReady || contentPrompt) && !busy && goal.trim().length > 0;
+  const flowSteps = contentMode
+    ? [
+        ['Observe', ['observing']],
+        ['Extract', ['executing']],
+        ['Filter', ['executing']],
+        ['Display', ['completed']],
+      ] as const
+    : [
+        ['Observe', ['observing']],
+        ['SLM plan', ['planning']],
+        ['Generate', ['generating']],
+        ['Execute', ['executing']],
+        ['Verify', ['verifying', 'committing']],
+        ['Finish', ['completed', 'partial', 'blocked']],
+      ] as const;
 
   return (
     <div className="flex min-h-full flex-col bg-zinc-950 text-zinc-100">
@@ -179,9 +187,9 @@ function App() {
             The active webpage is captured automatically when the run starts. The local workflow reads that page, derives structured email/form context, and executes guarded actions. Include exact values, or explicitly request sample data. Passwords, payment data, OTPs, secrets, and file uploads are never generated.
           </p>
 
-          {!modelReady ? (
+          {!modelReady && !contentPrompt ? (
             <p className="mt-2 rounded-md border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-xs text-amber-300">
-              Prepare the local model first. AegisWeb requires the local SLM for planning and for any generated field content.
+              Prepare the local model first. AegisWeb requires the local SLM for browser-action planning and for any generated field content. Content requests (summarize, read, extract) run without the model.
             </p>
           ) : null}
 
@@ -197,7 +205,7 @@ function App() {
 
         <section className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-medium text-zinc-200">Prompt → SLM → browser flow</h2>
+            <h2 className="text-sm font-medium text-zinc-200">{contentMode ? 'Content-display flow' : 'Prompt → SLM → browser flow'}</h2>
             <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${
               flow.stage === 'blocked'
                 ? 'bg-red-400/10 text-red-300 ring-red-400/30'
@@ -227,6 +235,31 @@ function App() {
           <p className="mt-3 text-xs font-medium text-zinc-200">{flow.label}</p>
           <p className="mt-1 text-xs leading-5 text-zinc-500">{flow.detail}</p>
         </section>
+
+        {contentResult ? (
+          <section className="rounded-lg border border-sky-400/20 bg-zinc-900 px-4 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-zinc-200">Filtered page content</h2>
+              <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                contentResult.filter.filtered
+                  ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300'
+                  : 'border-sky-400/30 bg-sky-400/10 text-sky-300'
+              }`}>
+                {contentResult.filter.filtered ? 'FILTERED' : 'FULL CONTENT'}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-zinc-500">
+              {contentResult.snapshot.title} — {contentResult.filter.blocks.length} of {contentResult.snapshot.blocks.length} block(s)
+              {contentResult.filter.reason ? ` · ${contentResult.filter.reason}` : ''}
+            </p>
+            <div
+              className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md border border-zinc-800 bg-zinc-950 p-3 text-xs leading-5 text-zinc-300"
+              aria-label="Filtered page content"
+            >
+              {contentResult.displayText}
+            </div>
+          </section>
+        ) : null}
 
         {prompt ? (
           <section className={`rounded-lg border bg-zinc-900 px-4 py-3 ${planSource === 'deterministic-fallback' ? 'border-amber-400/20' : 'border-emerald-400/20'}`}>

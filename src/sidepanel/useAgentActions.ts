@@ -3,6 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ActionProposal } from '../contracts/action-schema';
 import type { SuppliedFormField, AgentRunRequest } from '../contracts/form-task-schema';
 import type { BrowserTaskPlan } from '../contracts/browser-task-plan-schema';
+import type { ContentModeResult } from '../contracts/content-result-schema';
+import { classifyPromptMode } from '../content/extraction-router';
+import { buildContentModeResult } from '../content/content-display';
 import { detectPageCapabilities } from '../contracts/page-capability-schema';
 import { createAgentTrace, serializeAgentError, type AgentTrace } from '../logging/agent-trace';
 import { createActionProposal } from '../model/action-contract';
@@ -285,6 +288,7 @@ export function useAgentActions() {
   const [entries, setEntries] = useState<ActionEntry[]>([]);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [promptDetails, setPromptDetails] = useState<string | null>(null);
+  const [contentResult, setContentResult] = useState<ContentModeResult | null>(null);
   const [planSource, setPlanSource] = useState<Awaited<ReturnType<typeof analyzeBrowserTask>>['source'] | null>(null);
   const [flow, setFlow] = useState<AgentFlowState>(IDLE_FLOW);
   const [busy, setBusy] = useState(false);
@@ -391,9 +395,13 @@ export function useAgentActions() {
     const normalizedGoal = request.goal.trim();
     if (!normalizedGoal) {
       trace.emit({ level: 'WARN', phase: 'COMPLETE', event: 'RUN_REJECTED_EMPTY_GOAL', message: 'The run was rejected because the task instruction was empty.', reasonCode: 'EMPTY_GOAL' });
-      setEntries([]); setPrompt(null); setPromptDetails(null); setPlanSource(null); setFlow(IDLE_FLOW); return;
+      setEntries([]); setPrompt(null); setPromptDetails(null); setPlanSource(null); setContentResult(null); setFlow(IDLE_FLOW); return;
     }
-    if (modelManager.getState().status !== 'ready') {
+    const promptMode = classifyPromptMode(normalizedGoal);
+    // The content-display branch is fully deterministic: it extracts, filters,
+    // and renders page content without the SLM, so it must not be gated behind
+    // model readiness. Only the browser/action flow requires the local SLM.
+    if (promptMode !== 'CONTENT' && modelManager.getState().status !== 'ready') {
       setFlow({ stage: 'blocked', label: 'Local SLM is not ready', detail: 'Download and prepare the local model before starting a task.' });
       addEntry({ status: 'BLOCKED', action: 'LOCAL SLM NOT READY', capability: 'CONTEXT', note: 'Task execution did not start. Prepare the local model first so the prompt is actually planned by the SLM.' }, 'W');
       trace.emit({ level: 'ERROR', phase: 'COMPLETE', event: 'RUN_REJECTED_MODEL_NOT_READY', message: 'The local SLM was not ready.', reasonCode: 'MODEL_NOT_READY', details: { status: modelManager.getState().status } });
@@ -410,6 +418,7 @@ export function useAgentActions() {
     setPrompt(null);
     setPromptDetails(null);
     setPlanSource(null);
+    setContentResult(null);
     setFlow({ stage: 'observing', label: '1. Observing the active page', detail: 'Binding this run to one tab and extracting a minimized semantic DOM snapshot.' });
     const controller = new ExtensionController();
     let currentStage = 'OBSERVING PAGE';
@@ -443,6 +452,20 @@ export function useAgentActions() {
       }
       trace.emit({ level: 'INFO', phase: 'PAGE_OBSERVATION', event: 'ACTIVE_PAGE_BOUND', message: 'The active webpage was pinned for this run.' });
       addEntry({ status: 'APPROVED', action: 'OBSERVED CURRENT WEBPAGE', capability: 'CONTEXT', note: `Pinned this run to ${activePage.title || activePage.url}.` });
+
+      if (promptMode === 'CONTENT') {
+        setFlow({ stage: 'executing', label: '5. Reading and filtering page content', detail: 'The instruction is a content request; the semantic content snapshot is extracted, filtered against the prompt, and rendered in the content panel. The SLM task planner and browser actions are not used for this branch.' });
+        currentStage = 'CONTENT EXTRACTION';
+        trace.emit({ level: 'INFO', phase: 'CONTENT_EXTRACTION', event: 'CONTENT_EXTRACTION_STARTED', message: 'Routing to the deterministic content-display branch for a content request.' });
+        const contentSnapshot = await controller.extractContentSnapshot();
+        addEntry({ status: 'APPROVED', action: 'READ CONTENT FROM PAGE', capability: 'CONTEXT', note: `Extracted ${contentSnapshot.blocks.length} semantic block(s) from "${contentSnapshot.title}".` });
+        trace.emit({ level: 'INFO', phase: 'CONTENT_EXTRACTION', event: 'CONTENT_EXTRACTION_SUCCEEDED', message: 'The semantic content snapshot was extracted for the content request.', snapshotId: contentSnapshot.snapshotId, details: { blockCount: contentSnapshot.blocks.length } });
+        const result = buildContentModeResult(normalizedGoal, contentSnapshot);
+        setContentResult(result);
+        setFlow({ stage: 'completed', label: 'Task completed', detail: `Filtered content is shown in the content panel${result.filter.filtered ? '' : ` (${result.filter.reason ?? 'full content tree shown'})`}.` });
+        finish('INFO', 'RUN_COMPLETED', 'The content-display task completed.', undefined, { blockCount: result.filter.blocks.length });
+        return;
+      }
 
       currentStage = 'PLANNING';
       setFlow({ stage: 'planning', label: '2–4. Building and validating the SLM task plan', detail: 'Page capabilities and the user prompt are being sent to the local SLM as a strict JSON planning request.' });
@@ -680,10 +703,10 @@ export function useAgentActions() {
     }
   }, [addEntry, modelManager, runGeneralActions]);
 
-  const clear = useCallback(() => { setEntries([]); setPrompt(null); setPromptDetails(null); setPlanSource(null); setFlow(IDLE_FLOW); }, []);
+  const clear = useCallback(() => { setEntries([]); setPrompt(null); setPromptDetails(null); setPlanSource(null); setContentResult(null); setFlow(IDLE_FLOW); }, []);
 
   const modelOptions = modelManager.getModelOptions();
   const selectedModelId = modelManager.getSelectedModelId();
 
-  return { entries, prompt, promptDetails, planSource, flow, busy, modelState, setupModel, selectModel, modelOptions, selectedModelId, run, clear };
+  return { entries, prompt, promptDetails, contentResult, planSource, flow, busy, modelState, setupModel, selectModel, modelOptions, selectedModelId, run, clear };
 }

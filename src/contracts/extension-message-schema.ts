@@ -1,9 +1,11 @@
+import type { ContentSnapshot } from './content-schema';
 import type { DOMSnapshot } from './dom-schema';
 
 export const EXTENSION_MESSAGE_TYPES = {
   HEALTH_CHECK: 'HEALTH_CHECK',
   EXECUTE_SCRIPT: 'AEGIS_EXECUTE_SCRIPT',
   EXTRACT_DOM: 'EXTRACT_DOM',
+  EXTRACT_CONTENT: 'EXTRACT_CONTENT',
 } as const;
 
 export type ExtensionMessageType =
@@ -88,4 +90,21 @@ export interface ExtractDomFailureResponse {
 
 export type ExtractDomResponse = ExtractDomSuccessResponse | ExtractDomFailureResponse;
 
-export type ContentScriptMessage = HealthCheckRequest | ExtractDomRequest;
+export interface ExtractContentRequest {
+  type: typeof EXTENSION_MESSAGE_TYPES.EXTRACT_CONTENT;
+  tabId: number;
+}
+
+export interface ExtractContentSuccessResponse {
+  ok: true;
+  snapshot: ContentSnapshot;
+}
+
+export interface ExtractContentFailureResponse {
+  ok: false;
+  error: string;
+}
+
+export type ExtractContentResponse = ExtractContentSuccessResponse | ExtractContentFailureResponse;
+
+export type ContentScriptMessage = HealthCheckRequest | ExtractDomRequest | ExtractContentRequest;

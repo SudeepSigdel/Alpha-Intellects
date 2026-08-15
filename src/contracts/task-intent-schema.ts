@@ -1,6 +1,6 @@
 import type { SuppliedFormField } from './form-task-schema';
 
-export type PromptTaskKind = 'EMAIL' | 'FORM' | 'ACTION' | 'BLOCKED';
+export type PromptTaskKind = 'EMAIL' | 'FORM' | 'ACTION' | 'READ' | 'BLOCKED';
 
 /**
  * Fixed-shape output used by the local SLM when converting one natural-language
@@ -17,7 +17,7 @@ export interface PromptTaskIntent {
   reason: string;
 }
 
-const TASK_KINDS: readonly PromptTaskKind[] = ['EMAIL', 'FORM', 'ACTION', 'BLOCKED'];
+const TASK_KINDS: readonly PromptTaskKind[] = ['EMAIL', 'FORM', 'ACTION', 'READ', 'BLOCKED'];
 const MAX_TEXT_LENGTH = 4_000;
 const MAX_FIELDS = 50;
 

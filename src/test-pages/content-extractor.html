@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="description" content="A fixture page used to verify semantic content extraction." />
+    <title>Content Extractor Fixture</title>
+    <style>
+      .hidden-by-css { display: none; }
+    </style>
+    <script>
+      window.__fixtureRan = true;
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <nav aria-label="Main navigation">
+        <ul>
+          <li><a href="/">Home</a></li>
+          <li><a href="/about">About</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <div class="cookie-consent-banner">
+      <p>We use cookies to improve your experience. Accept all cookies.</p>
+      <button type="button">Accept</button>
+    </div>
+
+    <div class="ad-container" data-ad-slot="12345">
+      <p>Sponsored content: buy our amazing product today.</p>
+    </div>
+
+    <main>
+      <h1>Understanding Semantic Extraction</h1>
+      <p>
+        This page demonstrates how meaningful page content is turned into a
+        structured snapshot for the agent.
+      </p>
+
+      <section aria-labelledby="section-2-heading">
+        <h2 id="section-2-heading">How blocks are built</h2>
+        <p>The extractor walks the document in order and emits typed blocks.</p>
+        <ul>
+          <li>Headings carry a level</li>
+          <li>Lists carry their items</li>
+          <li>Tables carry rendered rows</li>
+        </ul>
+        <blockquote cite="https://example.com">
+          A good snapshot excludes chrome and keeps the substance.
+        </blockquote>
+      </section>
+
+      <section aria-label="Reference data">
+        <h2>Reference table</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Term</th>
+              <th>Definition</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Snapshot</td>
+              <td>Captured page content</td>
+            </tr>
+            <tr>
+              <td>Block</td>
+              <td>Single semantic unit</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <h3>A deeper detail</h3>
+      <p>Nested headings preserve their exact level.</p>
+      <ol>
+        <li>First ordered item</li>
+        <li>Second ordered item</li>
+      </ol>
+    </main>
+
+    <footer class="site-footer">
+      <p>© 2026 AegisWeb. All rights reserved.</p>
+      <div class="social-share">
+        <a href="https://twitter.com/share">Share on social media</a>
+      </div>
+    </footer>
+
+    <div hidden>
+      <p>This hidden paragraph must never appear in a snapshot.</p>
+    </div>
+    <div class="hidden-by-css">
+      <p>This CSS-hidden paragraph must never appear either.</p>
+    </div>
+
+    <p class="tracking-pixel" aria-hidden="true">Analytics beacon placeholder</p>
+  </body>
+</html>

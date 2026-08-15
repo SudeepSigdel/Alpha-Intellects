@@ -1,11 +1,13 @@
 import type {
   ContentScriptMessage,
   ContentScriptHealthCheckResponse,
+  ExtractContentResponse,
   ExtractDomFailureResponse,
   ExtractDomResponse,
   ExtractDomSuccessResponse,
 } from '../contracts/extension-message-schema';
 import { EXTENSION_MESSAGE_TYPES } from '../contracts/extension-message-schema';
+import { extractContentSnapshot } from './content-extractor';
 import { extractDOMSnapshot } from './dom-parser';
 
 function isMessageType(message: unknown, type: ContentScriptMessage['type']): boolean {
@@ -19,6 +21,13 @@ function buildExtractDomResponse(): ExtractDomSuccessResponse {
   };
 }
 
+function buildExtractContentResponse(): ExtractContentResponse {
+  return {
+    ok: true,
+    snapshot: extractContentSnapshot(),
+  };
+}
+
 function buildHealthCheckResponse(): ContentScriptHealthCheckResponse {
   return {
     ok: true,
@@ -28,9 +37,13 @@ function buildHealthCheckResponse(): ContentScriptHealthCheckResponse {
   };
 }
 
-export function handleContentScriptMessage(message: unknown): ExtractDomResponse | ContentScriptHealthCheckResponse | ExtractDomFailureResponse {
+export function handleContentScriptMessage(message: unknown): ExtractDomResponse | ExtractContentResponse | ContentScriptHealthCheckResponse | ExtractDomFailureResponse {
   if (isMessageType(message, EXTENSION_MESSAGE_TYPES.EXTRACT_DOM)) {
     return buildExtractDomResponse();
+  }
+
+  if (isMessageType(message, EXTENSION_MESSAGE_TYPES.EXTRACT_CONTENT)) {
+    return buildExtractContentResponse();
   }
 
   if (isMessageType(message, EXTENSION_MESSAGE_TYPES.HEALTH_CHECK)) {
