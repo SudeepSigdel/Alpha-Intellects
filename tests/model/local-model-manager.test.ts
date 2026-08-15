@@ -9,6 +9,7 @@ function createModelMock(cached: boolean) {
     initialize: vi.fn().mockResolvedValue(undefined),
     isModelCached: vi.fn().mockResolvedValue(cached),
     prepare: vi.fn().mockResolvedValue(undefined),
+    unloadModel: vi.fn().mockResolvedValue(undefined),
     generateTaskIntent: vi.fn().mockResolvedValue({
       kind: 'ACTION', recipients: '', subject: '', message: '', fields: [], submit: false, reason: 'Action task.',
     }),
@@ -111,4 +112,64 @@ test('forwards every inference progress phase to active subscribers', () => {
   unsubscribe();
   (manager as unknown as { handleProgress(message: InferenceProgressMessage): void }).handleProgress({ ...progress, phase: 'complete' });
   expect(listener).toHaveBeenCalledTimes(1);
+});
+
+test('selecting a different model switches cache status and metadata', async () => {
+  vi.stubGlobal('navigator', { gpu: {} });
+  const model = createModelMock(false);
+  vi.mocked(model.isModelCached).mockResolvedValue(false);
+  const manager = new LocalModelManager(model);
+
+  await manager.selectModel('Qwen3-0.6B-q4f16_1-MLC');
+
+  expect(manager.getSelectedModelId()).toBe('Qwen3-0.6B-q4f16_1-MLC');
+  expect(manager.getState()).toMatchObject({
+    status: 'not-downloaded',
+    modelId: 'Qwen3-0.6B-q4f16_1-MLC',
+    requiredVramMb: 1403,
+  });
+  expect(model.isModelCached).toHaveBeenCalledWith(expect.stringMatching(/^model-status-/), 'Qwen3-0.6B-q4f16_1-MLC');
+});
+
+test('selecting an already selected model is a no-op', async () => {
+  vi.stubGlobal('navigator', { gpu: {} });
+  const model = createModelMock(false);
+  const manager = new LocalModelManager(model);
+  await manager.selectModel('Qwen3-0.6B-q4f16_1-MLC');
+
+  const cachedCalls = vi.mocked(model.isModelCached).mock.calls.length;
+  await manager.selectModel('Qwen3-0.6B-q4f16_1-MLC');
+
+  expect(vi.mocked(model.isModelCached).mock.calls.length).toBe(cachedCalls);
+});
+
+test('persists the selected model id to chrome storage', async () => {
+  vi.stubGlobal('navigator', { gpu: {} });
+  const storage = { local: { set: vi.fn().mockResolvedValue(undefined), get: vi.fn().mockResolvedValue({}) } };
+  vi.stubGlobal('chrome', { storage });
+  const manager = new LocalModelManager(createModelMock(false));
+
+  await manager.selectModel('Phi-4-mini-instruct-q4f16_1-MLC');
+
+  expect(storage.local.set).toHaveBeenCalledWith({
+    localModelPreferences: { modelId: 'Phi-4-mini-instruct-q4f16_1-MLC' },
+  });
+});
+
+test('reads the stored model preference on check', async () => {
+  vi.stubGlobal('navigator', { gpu: {} });
+  const storage = {
+    local: {
+      set: vi.fn().mockResolvedValue(undefined),
+      get: vi.fn().mockResolvedValue({ localModelPreferences: { modelId: 'Qwen3-1.7B-q4f16_1-MLC' } }),
+    },
+  };
+  vi.stubGlobal('chrome', { storage });
+  const model = createModelMock(true);
+  const manager = new LocalModelManager(model);
+
+  await manager.check();
+
+  expect(manager.getSelectedModelId()).toBe('Qwen3-1.7B-q4f16_1-MLC');
+  expect(model.isModelCached).toHaveBeenCalledWith(expect.stringMatching(/^model-status-/), 'Qwen3-1.7B-q4f16_1-MLC');
 });

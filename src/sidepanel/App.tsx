@@ -69,7 +69,7 @@ function modelRecoveryHint(error?: string): string | null {
 
 function App() {
   const [goal, setGoal] = useState('');
-  const { entries, prompt, promptDetails, planSource, flow, busy, modelState, setupModel, run, clear } = useAgentActions();
+  const { entries, prompt, promptDetails, planSource, flow, busy, modelState, setupModel, selectModel, modelOptions, selectedModelId, run, clear } = useAgentActions();
   const modelBusy = modelState.status === 'checking' || modelState.status === 'downloading' || modelState.status === 'initializing';
   const modelReady = modelState.status === 'ready';
   const recoveryHint = modelRecoveryHint(modelState.error);
@@ -103,7 +103,23 @@ function App() {
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-medium text-zinc-200">Local model setup</h2>
-              <p className="mt-1 text-xs text-zinc-500">Qwen3 4B · approximately {Math.round(modelState.requiredVramMb)} MB VRAM</p>
+              <label htmlFor="model-select" className="mt-2 block text-xs text-zinc-500">Model</label>
+              <select
+                id="model-select"
+                value={selectedModelId}
+                onChange={(event) => void selectModel(event.target.value)}
+                disabled={modelBusy}
+                className="mt-1 w-full rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-100 focus:border-emerald-400/60 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {modelOptions.map((option) => (
+                  <option key={option.modelId} value={option.modelId}>
+                    {option.label} · ~{Math.round(option.vramRequiredMb)} MB VRAM
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] text-zinc-500">
+                {modelOptions.find((option) => option.modelId === selectedModelId)?.description ?? ''}
+              </p>
             </div>
             <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${
               modelReady

@@ -12,6 +12,7 @@ import type {
   ModelReadyMessage,
   ModelStatusRequestMessage,
   ModelStatusResponseMessage,
+  ModelUnloadMessage,
 } from '../contracts/message-schema';
 import { DEFAULT_INFERENCE_MAX_TOKENS, INFERENCE_MESSAGE_TYPES, PERSON1_MODEL_ID } from '../shared/constants';
 import { serializeError } from '../shared/errors';
@@ -52,16 +53,24 @@ export function getSupportedActionValues(): readonly ModelAction['type'][] {
 }
 
 
-export function createModelStatusRequestMessage(requestId: string): ModelStatusRequestMessage {
-  return { type: INFERENCE_MESSAGE_TYPES.MODEL_STATUS_REQUEST, requestId };
+export function createModelStatusRequestMessage(requestId: string, modelId: string): ModelStatusRequestMessage {
+  return { type: INFERENCE_MESSAGE_TYPES.MODEL_STATUS_REQUEST, requestId, modelId };
 }
 
-export function createModelPrepareRequestMessage(requestId: string): ModelPrepareRequestMessage {
-  return { type: INFERENCE_MESSAGE_TYPES.MODEL_PREPARE_REQUEST, requestId };
+export function createModelPrepareRequestMessage(requestId: string, modelId: string): ModelPrepareRequestMessage {
+  return { type: INFERENCE_MESSAGE_TYPES.MODEL_PREPARE_REQUEST, requestId, modelId };
+}
+
+export function createModelUnloadMessage(requestId: string, modelId: string): ModelUnloadMessage {
+  return { type: INFERENCE_MESSAGE_TYPES.MODEL_UNLOAD, requestId, modelId };
+}
+
+export function isModelUnloadMessage(message: unknown): message is ModelUnloadMessage {
+  return isObject(message) && message.type === INFERENCE_MESSAGE_TYPES.MODEL_UNLOAD && typeof message.requestId === 'string' && typeof message.modelId === 'string';
 }
 
 export function isModelStatusRequestMessage(message: unknown): message is ModelStatusRequestMessage {
-  return isObject(message) && message.type === INFERENCE_MESSAGE_TYPES.MODEL_STATUS_REQUEST && typeof message.requestId === 'string';
+  return isObject(message) && message.type === INFERENCE_MESSAGE_TYPES.MODEL_STATUS_REQUEST && typeof message.requestId === 'string' && typeof message.modelId === 'string';
 }
 
 export function isModelStatusResponseMessage(message: unknown): message is ModelStatusResponseMessage {
@@ -69,7 +78,7 @@ export function isModelStatusResponseMessage(message: unknown): message is Model
 }
 
 export function isModelPrepareRequestMessage(message: unknown): message is ModelPrepareRequestMessage {
-  return isObject(message) && message.type === INFERENCE_MESSAGE_TYPES.MODEL_PREPARE_REQUEST && typeof message.requestId === 'string';
+  return isObject(message) && message.type === INFERENCE_MESSAGE_TYPES.MODEL_PREPARE_REQUEST && typeof message.requestId === 'string' && typeof message.modelId === 'string';
 }
 
 export function isModelReadyMessage(message: unknown): message is ModelReadyMessage {
@@ -93,6 +102,7 @@ export function createInferenceRequestMessage(input: InferenceRequestInput): Inf
     taskContext: input.taskContext,
     prompt: input.prompt,
     responseKind: input.responseKind,
+    modelId: input.modelId,
   };
 }
 

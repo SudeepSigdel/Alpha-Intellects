@@ -34,9 +34,10 @@ export function installWindowsWebGPUCompatibility(): void {
   const originalRequestAdapter = gpu.requestAdapter.bind(gpu);
   gpu.requestAdapter = ((options?: GPURequestAdapterOptions) => {
     if (options && typeof options === 'object' && 'powerPreference' in options) {
-      const { powerPreference: _powerPreference, ...rest } = options as GPURequestAdapterOptions & {
+      const { powerPreference, ...rest } = options as GPURequestAdapterOptions & {
         powerPreference?: GPUPowerPreference;
       };
+      void powerPreference;
       return originalRequestAdapter(Object.keys(rest).length > 0 ? rest : undefined);
     }
 

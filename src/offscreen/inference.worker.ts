@@ -16,7 +16,7 @@ import type {
 import { MODEL_ACTION_JSON_SCHEMA_STRING } from '../model/action-json-schema';
 import { TASK_INTENT_JSON_SCHEMA_STRING } from '../model/task-intent-json-schema';
 import { BROWSER_TASK_PLAN_JSON_SCHEMA_STRING, GENERATED_FIELD_CONTENT_JSON_SCHEMA_STRING } from '../model/browser-task-plan-json-schema';
-import { createAegisWebLLMConfig } from '../model/webllm-app-config';
+import { createWebLLMConfig } from '../model/webllm-app-config';
 import { DEFAULT_INFERENCE_MAX_TOKENS, INFERENCE_MESSAGE_TYPES, PERSON1_MODEL_ID } from '../shared/constants';
 import {
   InferenceCancelledError,
@@ -37,6 +37,7 @@ import {
   isInferenceRequestMessage,
   isModelPrepareRequestMessage,
   isModelStatusRequestMessage,
+  isModelUnloadMessage,
   parseProposedAction,
   parseProposedTaskIntent,
   parseProposedTaskPlan,
@@ -52,14 +53,16 @@ export interface InferenceWorkerRuntimeOptions {
 
 export interface InferenceWorkerRuntime {
   handleRequest: (request: InferenceRequestInput) => Promise<InferenceResponseMessage | InferenceErrorMessage>;
-  getModelStatus: (requestId: string) => Promise<ModelStatusResponseMessage>;
-  prepareModel: (requestId: string) => Promise<ModelReadyMessage | InferenceErrorMessage>;
+  getModelStatus: (requestId: string, modelId?: string) => Promise<ModelStatusResponseMessage>;
+  prepareModel: (requestId: string, modelId?: string) => Promise<ModelReadyMessage | InferenceErrorMessage>;
+  unloadModel: (requestId: string, modelId: string) => Promise<void>;
   cancelRequest: (requestId: string) => void;
   dispose: () => Promise<void>;
 }
 
 type ActiveRequestState = {
   requestId: string;
+  modelId: string;
   cancelRequested: boolean;
 };
 
@@ -76,10 +79,14 @@ type ChatCompletionResult = {
   };
 };
 
-let cachedEnginePromise: Promise<MLCEngine> | null = null;
-let cachedEngine: MLCEngine | null = null;
-let cachedInitMs: number | undefined;
+const cachedEngines = new Map<string, MLCEngine>();
+const cachedEnginePromises = new Map<string, Promise<MLCEngine>>();
+const cachedInitMsByModel = new Map<string, number>();
 let activeRequest: ActiveRequestState | null = null;
+
+function resolveModelId(modelId?: string): string {
+  return modelId && modelId.length > 0 ? modelId : PERSON1_MODEL_ID;
+}
 
 function runtimeNow(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -95,6 +102,7 @@ function firstChatContent(
 function toInferenceMetrics(
   completion: ChatCompletionResult,
   inferenceMs: number,
+  modelId: string,
 ): InferenceMetrics {
   const completionTokens = completion.usage?.completion_tokens;
   const promptTokens = completion.usage?.prompt_tokens;
@@ -105,8 +113,8 @@ function toInferenceMetrics(
   );
 
   return {
-    modelId: PERSON1_MODEL_ID,
-    initMs: cachedInitMs,
+    modelId,
+    initMs: cachedInitMsByModel.get(modelId),
     inferenceMs,
     promptTokens,
     completionTokens,
@@ -119,10 +127,10 @@ function isWebGPUAvailable(): boolean {
   return typeof navigator !== 'undefined' && navigator.gpu !== undefined;
 }
 
-async function verifyModelResources(): Promise<void> {
-  const record = createAegisWebLLMConfig().model_list.find((item) => item.model_id === PERSON1_MODEL_ID);
+async function verifyModelResources(modelId: string): Promise<void> {
+  const record = createWebLLMConfig(modelId).model_list.find((item) => item.model_id === modelId);
   if (!record) {
-    throw new ModelLoadError(`Model record ${PERSON1_MODEL_ID} is missing.`);
+    throw new ModelLoadError(`Model record ${modelId} is missing.`);
   }
 
   const checks = [
@@ -156,6 +164,7 @@ async function getEngine(
   emit: (message: InferenceWorkerMessage) => void,
   createEngine: typeof CreateMLCEngine,
   now: () => number,
+  modelId: string,
 ): Promise<MLCEngine> {
   installWindowsWebGPUCompatibility();
 
@@ -163,20 +172,22 @@ async function getEngine(
     throw new WebGPUUnavailableError('navigator.gpu was not found.');
   }
 
-  if (cachedEngine) {
-    return cachedEngine;
+  const cached = cachedEngines.get(modelId);
+  if (cached) {
+    return cached;
   }
 
-  if (!cachedEnginePromise) {
+  let promise = cachedEnginePromises.get(modelId);
+  if (!promise) {
     const initStartMs = now();
     emit(
       createInferenceProgressMessage(
         requestId,
         'initializing',
-        `Initializing WebLLM for ${PERSON1_MODEL_ID}.`,
+        `Initializing WebLLM for ${modelId}.`,
         0,
         0,
-        PERSON1_MODEL_ID,
+        modelId,
       ),
     );
 
@@ -188,40 +199,41 @@ async function getEngine(
           report.text,
           report.timeElapsed,
           report.progress,
-          PERSON1_MODEL_ID,
+          modelId,
         ),
       );
     };
 
     const engineConfig = {
-      appConfig: createAegisWebLLMConfig(),
+      appConfig: createWebLLMConfig(modelId),
       initProgressCallback,
     };
     const chatOpts = undefined;
 
-    cachedEnginePromise = createEngine(PERSON1_MODEL_ID, engineConfig, chatOpts).then((engine) => {
-      cachedEngine = engine;
-      cachedInitMs = now() - initStartMs;
+    promise = createEngine(modelId, engineConfig, chatOpts).then((engine) => {
+      cachedEngines.set(modelId, engine);
+      cachedInitMsByModel.set(modelId, now() - initStartMs);
       emit(
         createInferenceProgressMessage(
           requestId,
           'initializing',
-          `WebLLM initialized for ${PERSON1_MODEL_ID}.`,
-          cachedInitMs,
+          `WebLLM initialized for ${modelId}.`,
+          cachedInitMsByModel.get(modelId) ?? 0,
           1,
-          PERSON1_MODEL_ID,
+          modelId,
         ),
       );
       return engine;
     }).catch((error) => {
-      cachedEnginePromise = null;
-      cachedEngine = null;
-      cachedInitMs = undefined;
+      cachedEnginePromises.delete(modelId);
+      cachedEngines.delete(modelId);
+      cachedInitMsByModel.delete(modelId);
       throw new ModelLoadError(error instanceof Error ? `${error.name}: ${error.message}` : String(error));
     });
+    cachedEnginePromises.set(modelId, promise);
   }
 
-  return cachedEnginePromise;
+  return promise;
 }
 
 async function executeInferenceRequest(
@@ -232,8 +244,9 @@ async function executeInferenceRequest(
   const createEngine = options.createEngine ?? CreateMLCEngine;
   const now = options.now ?? runtimeNow;
   const requestStartMs = now();
+  const modelId = resolveModelId(request.modelId);
 
-  const engine = await getEngine(request.requestId, emit, createEngine, now);
+  const engine = await getEngine(request.requestId, emit, createEngine, now, modelId);
 
   if (activeRequest?.requestId === request.requestId && activeRequest.cancelRequested) {
     void engine.interruptGenerate();
@@ -253,7 +266,7 @@ async function executeInferenceRequest(
             : 'Generating a structured action proposal.',
       now() - requestStartMs,
       0.5,
-      PERSON1_MODEL_ID,
+      modelId,
     ),
   );
 
@@ -298,7 +311,7 @@ async function executeInferenceRequest(
         'Parsing structured model output.',
         now() - requestStartMs,
         0.9,
-        PERSON1_MODEL_ID,
+        modelId,
       ),
     );
 
@@ -315,7 +328,7 @@ async function executeInferenceRequest(
           ? parseProposedTaskIntent(rawOutput)
           : parseProposedAction(rawOutput);
     const inferenceMs = now() - requestStartMs;
-    const metrics = toInferenceMetrics(completion, inferenceMs);
+    const metrics = toInferenceMetrics(completion, inferenceMs, modelId);
 
     emit(
       createInferenceProgressMessage(
@@ -324,7 +337,7 @@ async function executeInferenceRequest(
         'Inference complete.',
         inferenceMs,
         1,
-        PERSON1_MODEL_ID,
+        modelId,
       ),
     );
 
@@ -363,28 +376,38 @@ export function createInferenceWorkerRuntime(
   const createEngine = options.createEngine ?? CreateMLCEngine;
 
   return {
-    async getModelStatus(requestId: string): Promise<ModelStatusResponseMessage> {
-      const cached = await hasModelInCache(PERSON1_MODEL_ID, createAegisWebLLMConfig());
+    async getModelStatus(requestId: string, modelId = PERSON1_MODEL_ID): Promise<ModelStatusResponseMessage> {
+      const cached = await hasModelInCache(modelId, createWebLLMConfig(modelId));
       return {
         type: INFERENCE_MESSAGE_TYPES.MODEL_STATUS_RESPONSE,
         requestId,
-        modelId: PERSON1_MODEL_ID,
+        modelId,
         cached,
       };
     },
-    async prepareModel(requestId: string): Promise<ModelReadyMessage | InferenceErrorMessage> {
+    async prepareModel(requestId: string, modelId = PERSON1_MODEL_ID): Promise<ModelReadyMessage | InferenceErrorMessage> {
       try {
-        await verifyModelResources();
-        await getEngine(requestId, emit, createEngine, options.now ?? runtimeNow);
+        await verifyModelResources(modelId);
+        await getEngine(requestId, emit, createEngine, options.now ?? runtimeNow, modelId);
         return {
           type: INFERENCE_MESSAGE_TYPES.MODEL_READY,
           requestId,
-          modelId: PERSON1_MODEL_ID,
+          modelId,
           cached: true,
         };
       } catch (error) {
         return createInferenceErrorMessage(requestId, error);
       }
+    },
+    async unloadModel(requestId: string, modelId: string): Promise<void> {
+      const engine = cachedEngines.get(modelId);
+      cachedEnginePromises.delete(modelId);
+      cachedEngines.delete(modelId);
+      cachedInitMsByModel.delete(modelId);
+      if (engine) {
+        await engine.unload();
+      }
+      void requestId;
     },
     async handleRequest(request: InferenceRequestInput): Promise<InferenceResponseMessage | InferenceErrorMessage> {
       if (activeRequest) {
@@ -396,6 +419,7 @@ export function createInferenceWorkerRuntime(
 
       activeRequest = {
         requestId: request.requestId,
+        modelId: resolveModelId(request.modelId),
         cancelRequested: false,
       };
 
@@ -414,18 +438,20 @@ export function createInferenceWorkerRuntime(
     cancelRequest(requestId: string): void {
       if (activeRequest?.requestId === requestId) {
         activeRequest.cancelRequested = true;
-        if (cachedEngine) {
-          void cachedEngine.interruptGenerate();
+        const engine = cachedEngines.get(resolveModelId(activeRequest.modelId));
+        if (engine) {
+          void engine.interruptGenerate();
         }
       }
     },
     async dispose(): Promise<void> {
-      if (cachedEngine) {
-        await cachedEngine.unload();
+      const engines = [...cachedEngines.values()];
+      cachedEngines.clear();
+      cachedEnginePromises.clear();
+      cachedInitMsByModel.clear();
+      for (const engine of engines) {
+        await engine.unload();
       }
-      cachedEngine = null;
-      cachedEnginePromise = null;
-      cachedInitMs = undefined;
       activeRequest = null;
     },
   };
@@ -474,7 +500,13 @@ if (typeof DedicatedWorkerGlobalScope !== 'undefined' && self instanceof Dedicat
     }
 
     if (isModelPrepareRequestMessage(message)) {
-      postWorkerMessage(await runtime.prepareModel(message.requestId));
+      postWorkerMessage(await runtime.prepareModel(message.requestId, message.modelId));
+      return;
+    }
+
+    if (isModelUnloadMessage(message)) {
+      await runtime.unloadModel(message.requestId, message.modelId);
+      postWorkerMessage({ type: INFERENCE_MESSAGE_TYPES.MODEL_READY, requestId: message.requestId, modelId: message.modelId, cached: true });
       return;
     }
 

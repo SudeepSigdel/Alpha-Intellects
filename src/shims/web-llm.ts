@@ -1,4 +1,4 @@
-import { PERSON1_MODEL_ID } from '../shared/constants';
+import { WEBLLM_MODEL_IDS } from '../shared/constants';
 
 export interface InitProgressReport {
   progress?: number;
@@ -27,11 +27,7 @@ export interface PrebuiltAppConfig {
 }
 
 export const prebuiltAppConfig: PrebuiltAppConfig = {
-  model_list: [
-    {
-      model_id: PERSON1_MODEL_ID,
-    },
-  ],
+  model_list: WEBLLM_MODEL_IDS.map((model_id) => ({ model_id })),
 };
 
 function createStubEngine(): MLCEngine {

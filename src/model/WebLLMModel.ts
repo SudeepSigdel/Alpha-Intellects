@@ -1,6 +1,7 @@
 import { ModelError } from './errors';
 import { validateModelRequest } from './Model';
 import type { Model, ModelRequest, ModelResponse, LocalModelConfig } from './types';
+import { PERSON1_MODEL_ID } from '../shared/constants';
 import type { InferenceProgressMessage, InferenceRequestInput } from '../contracts/message-schema';
 import { validatePromptTaskIntent, type PromptTaskIntent } from '../contracts/task-intent-schema';
 import { validateBrowserTaskPlan, validateGeneratedFieldContent, type BrowserTaskPlan, type GeneratedFieldContent } from '../contracts/browser-task-plan-schema';
@@ -74,25 +75,26 @@ export class WebLLMModel implements Model {
     }
   }
 
-  async isModelCached(requestId = `model-status-${Date.now()}`): Promise<boolean> {
+  async isModelCached(requestId = `model-status-${Date.now()}`, modelId?: string): Promise<boolean> {
     if (!this.initialized || this.host === null) {
       throw new ModelError('MODEL_NOT_INITIALIZED', 'The WebLLM model must be initialized before checking its cache');
     }
     if (!this.host.getModelStatus) {
       return false;
     }
-    return (await this.host.getModelStatus(requestId)).cached;
+    return (await this.host.getModelStatus(requestId, modelId ?? PERSON1_MODEL_ID)).cached;
   }
 
-  async prepare(requestId = `model-prepare-${Date.now()}`): Promise<void> {
+  async prepare(requestId = `model-prepare-${Date.now()}`, modelId?: string): Promise<void> {
     if (!this.initialized || this.host === null) {
       throw new ModelError('MODEL_NOT_INITIALIZED', 'The WebLLM model must be initialized before preparation');
     }
     if (!this.host.prepareModel) {
       throw new ModelError('MODEL_INITIALIZATION_FAILED', 'The inference host does not support model preparation');
     }
+    const targetModelId = modelId ?? PERSON1_MODEL_ID;
     try {
-      await this.host.prepareModel(requestId);
+      await this.host.prepareModel(requestId, targetModelId);
     } catch (firstError) {
       // Extension reloads and a WebGPU device loss can leave a stale worker
       // behind. Retry exactly once with a newly-created worker before asking
@@ -105,7 +107,7 @@ export class WebLLMModel implements Model {
         });
       }
       try {
-        await this.host.prepareModel(`${requestId}-fresh-worker-retry`);
+        await this.host.prepareModel(`${requestId}-fresh-worker-retry`, targetModelId);
       } catch (retryError) {
         const firstMessage = this.describeInferenceError(firstError);
         const retryMessage = this.describeInferenceError(retryError);
@@ -116,6 +118,11 @@ export class WebLLMModel implements Model {
         );
       }
     }
+  }
+
+  async unloadModel(requestId: string, modelId: string): Promise<void> {
+    if (!this.initialized || this.host === null || !this.host.unloadModel) return;
+    await this.host.unloadModel(requestId, modelId);
   }
 
   private async runStructuredInference<T>(
