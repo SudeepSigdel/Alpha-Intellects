@@ -1,8 +1,8 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, rmSync, existsSync, statSync } from 'node:fs';
 import { build as buildWithEsbuild } from 'esbuild';
-import { resolve, dirname } from 'node:path';
+import { resolve, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -29,6 +29,8 @@ function extensionEntryRoot(): Plugin {
 }
 
 function contentScriptBundle(): Plugin {
+  const localFileNamespace = 'aegisweb-content-script-local-file';
+
   return {
     name: 'aegisweb-content-script-bundle',
     async closeBundle() {
@@ -40,7 +42,71 @@ function contentScriptBundle(): Plugin {
       // listener is registered before chrome.scripting.executeScript resolves.
       // This also avoids exposing module chunks through web_accessible_resources.
       await buildWithEsbuild({
-        entryPoints: [entry],
+        stdin: {
+          contents: readFileSync(entry, 'utf8'),
+          resolveDir: dirname(entry),
+          sourcefile: entry,
+          loader: 'ts',
+        },
+        plugins: [
+          {
+            name: 'aegisweb-content-script-local-resolver',
+            setup(build) {
+              build.onResolve({ filter: /^[.]{1,2}\// }, (args) => {
+                const resolvedBase = resolve(args.resolveDir, args.path);
+                const candidates = [
+                  resolvedBase,
+                  `${resolvedBase}.ts`,
+                  `${resolvedBase}.tsx`,
+                  `${resolvedBase}.js`,
+                  `${resolvedBase}.jsx`,
+                  `${resolvedBase}.mjs`,
+                  `${resolvedBase}.cjs`,
+                  resolve(resolvedBase, 'index.ts'),
+                  resolve(resolvedBase, 'index.tsx'),
+                  resolve(resolvedBase, 'index.js'),
+                  resolve(resolvedBase, 'index.jsx'),
+                ];
+
+                for (const candidate of candidates) {
+                  if (existsSync(candidate) && statSync(candidate).isFile()) {
+                    return { path: candidate, namespace: localFileNamespace };
+                  }
+                }
+
+                return {
+                  errors: [
+                    {
+                      text: `Could not resolve ${args.path} from ${args.resolveDir}`,
+                    },
+                  ],
+                };
+              });
+
+              build.onLoad({ filter: /.*/, namespace: localFileNamespace }, (args) => {
+                const contents = readFileSync(args.path, 'utf8');
+                const loader = (() => {
+                  switch (extname(args.path).toLowerCase()) {
+                    case '.tsx':
+                      return 'tsx';
+                    case '.ts':
+                      return 'ts';
+                    case '.jsx':
+                      return 'jsx';
+                    default:
+                      return 'js';
+                  }
+                })();
+
+                return {
+                  contents,
+                  loader,
+                  resolveDir: dirname(args.path),
+                };
+              });
+            },
+          },
+        ],
         outfile,
         bundle: true,
         format: 'iife',

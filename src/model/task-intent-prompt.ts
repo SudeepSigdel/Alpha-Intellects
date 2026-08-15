@@ -12,6 +12,7 @@ export function buildTaskIntentPrompt(request: InferenceRequestInput): string {
     '- EMAIL: the instruction is to compose, draft, or send email.',
     '- FORM: the instruction supplies values to enter into fields visible in the DOM.',
     '- ACTION: ordinary browser clicking, selecting, navigation, or scrolling that should use the action planner.',
+    '- READ: the instruction is to read, summarize, or answer from the page content without changing the page.',
     '- BLOCKED: required information is missing or the request cannot be represented safely.',
     '',
     'EMAIL rules:',

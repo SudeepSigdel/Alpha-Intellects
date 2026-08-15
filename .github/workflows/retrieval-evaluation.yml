@@ -1,0 +1,78 @@
+name: Retrieval Evaluation
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_embedding_integration:
+        description: Run the optional embedding integration job
+        required: false
+        default: 'false'
+        type: boolean
+
+jobs:
+  retrieval-evaluation:
+    name: Retrieval regression gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run retrieval evaluation
+        run: npm run evaluate:retrieval
+
+      - name: Save retrieval evaluation JSON
+        run: npm run evaluate:retrieval -- --json > retrieval-evaluation.json
+
+      - name: Upload retrieval evaluation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrieval-evaluation
+          path: retrieval-evaluation.json
+          retention-days: 14
+
+  retrieval-evaluation-embedding:
+    name: Retrieval embedding integration
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_embedding_integration == true }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run retrieval evaluation with embeddings
+        env:
+          RUN_EMBEDDING_INTEGRATION: '1'
+        run: npm run evaluate:retrieval
+
+      - name: Save retrieval evaluation JSON with embeddings
+        env:
+          RUN_EMBEDDING_INTEGRATION: '1'
+        run: npm run evaluate:retrieval -- --json > retrieval-evaluation-embedding.json
+
+      - name: Upload embedding evaluation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrieval-evaluation-embedding
+          path: retrieval-evaluation-embedding.json
+          retention-days: 14

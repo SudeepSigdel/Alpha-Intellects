@@ -359,6 +359,20 @@ describe('deterministic email coverage', () => {
     expect(intent.message).toContain('the project is ready');
   });
 
+  it('builds a neutral formal absence note without inventing a reason', () => {
+    const intent = derivePromptTaskContext(
+      'Send a formal email to advisor@example.com about not being able to attend college tomorrow.',
+      snapshot,
+    );
+    expect(intent).toMatchObject({
+      kind: 'EMAIL',
+      recipients: 'advisor@example.com',
+      submit: true,
+    });
+    expect(intent.subject).toContain('Absence');
+    expect(intent.message).toContain('unable to attend college tomorrow');
+  });
+
   it('blocks an email task that has no recipient instead of asking the action model to invent one', () => {
     const intent = derivePromptTaskContext('Send an email saying the project is ready.', snapshot);
     expect(intent.kind).toBe('BLOCKED');

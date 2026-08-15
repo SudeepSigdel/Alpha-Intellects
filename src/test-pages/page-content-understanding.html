@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Page Content Fixture</title>
+    <style>
+      body {
+        font-family: Arial, Helvetica, sans-serif;
+        margin: 0;
+        padding: 32px;
+        color: #1f2937;
+        background: #f4f6fb;
+      }
+
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        background: #ffffff;
+        border: 1px solid rgba(31, 41, 55, 0.12);
+        border-radius: 20px;
+        padding: 24px;
+      }
+
+      nav {
+        margin-bottom: 24px;
+      }
+
+      .meta {
+        color: #6b7280;
+      }
+
+      .hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <a href="/docs">Docs</a>
+      <a href="/pricing">Pricing</a>
+    </nav>
+
+    <main>
+      <h1>Refund Policy</h1>
+      <p>
+        Customers may request a refund within <strong>30 days</strong> of purchase if the subscription has not
+        been materially used.
+      </p>
+
+      <h2>Eligibility</h2>
+      <p>
+        Refunds are available for annual subscriptions and for trial upgrades that are canceled before renewal.
+      </p>
+
+      <h3>Important notes</h3>
+      <ul>
+        <li>Requests must include the order number.</li>
+        <li>Processing usually takes 5 to 7 business days.</li>
+      </ul>
+
+      <pre><code>curl https://example.com/api/refunds
+  -H "Authorization: Bearer token"</code></pre>
+
+      <table>
+        <tr>
+          <th>Plan</th>
+          <th>Refund Window</th>
+        </tr>
+        <tr>
+          <td>Monthly</td>
+          <td>14 days</td>
+        </tr>
+        <tr>
+          <td>Annual</td>
+          <td>30 days</td>
+        </tr>
+      </table>
+
+      <p class="meta">Last updated: August 2026.</p>
+      <p aria-hidden="true">This hidden note should not be extracted.</p>
+      <p class="hidden">This content is hidden.</p>
+
+      <button data-browser-target="page-content-button" type="button">Contact support</button>
+      <a data-browser-target="page-content-link" href="/support">Support center</a>
+    </main>
+  </body>
+</html>

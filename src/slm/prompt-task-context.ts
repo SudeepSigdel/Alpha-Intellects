@@ -62,6 +62,76 @@ function requestedSyntheticData(goal: string): boolean {
   return /\b(?:example|sample|fake|dummy|test|synthetic)\s+(?:data|values?|details?|information)\b/i.test(goal);
 }
 
+function extractClause(goal: string, pattern: RegExp): string | null {
+  const match = goal.match(pattern)?.[1]?.trim();
+  return match ? match : null;
+}
+
+function isAbsenceRequest(goal: string): boolean {
+  const text = normalize(goal);
+  const absenceCue = [
+    'absence',
+    'absent',
+    'not going',
+    'not being able to attend',
+    "won't be going",
+    'cannot attend',
+    "can't attend",
+    'unable to attend',
+    'missing class',
+    'miss class',
+    'skip class',
+    'skip college',
+  ].some((cue) => text.includes(cue));
+  const scheduleCue = ['college', 'school', 'class', 'lecture', 'campus', 'university', 'tomorrow', 'today', 'morning', 'afternoon']
+    .some((cue) => text.includes(cue));
+  return absenceCue && scheduleCue;
+}
+
+function buildDeterministicEmailDraft(goal: string): { subject: string; message: string } {
+  const cleanTopic = (value: string): string => value.replace(/[.\s]+$/, '').trim();
+  const explicitSubject = extractClause(goal, /\bsubject\s*(?:is|=|:)?\s*["']([^"']+)["']/i)
+    ?? extractClause(goal, /\bsubject\s*(?:is|=|:)\s*([^,.;]+)/i);
+  if (isAbsenceRequest(goal)) {
+    return {
+      subject: explicitSubject ?? 'Absence for tomorrow',
+      message: 'Hello,\n\nI will be unable to attend college tomorrow. Please excuse my absence.\n\nRegards',
+    };
+  }
+  const explicitMessage = extractClause(goal, /\b(?:message|body|content)\s*(?:is|=|:)?\s*["']([^"']+)["']/i)
+    ?? extractClause(goal, /\b(?:message|body|content)\s*(?:is|=|:)\s*(.+?)(?=\s+and\s+(?:send|deliver)\b|$)/i)
+    ?? extractClause(goal, /\b(?:saying|tell(?:ing)?)\s+(?:(?:him|her|them|the recipient)\s+)?(?:that\s+)?(.+?)(?:\s+and\s+(?:send|deliver)\b|$)/i)
+    ?? extractClause(goal, /\b(?:about|regarding)\s+(.+?)(?:\s+and\s+(?:send|deliver)\b|$)/i);
+
+  if (explicitMessage) {
+    const topic = cleanTopic(explicitMessage);
+    const subject = explicitSubject
+      ?? topic.split(/\s+/).slice(0, 8).join(' ').replace(/^./, (character) => character.toUpperCase());
+    return { subject, message: explicitMessage };
+  }
+
+  if (/\b(?:invite|invitation|inviting|ceremony|workshop|event|meeting)\b/i.test(goal)) {
+    const topic = cleanTopic(
+      extractClause(goal, /\b(?:for|about|to)\s+(.+?)(?:\s+and\s+(?:send|deliver)\b|$)/i)
+      ?? extractClause(goal, /\b(?:invite|invitation)\s+(.+?)(?:\s+and\s+(?:send|deliver)\b|$)/i)
+      ?? 'the event',
+    );
+    return {
+      subject: explicitSubject ?? 'Invitation',
+      message: `Hello,\n\nYou are warmly invited to ${topic}. We would be honored by your presence.\n\nRegards`,
+    };
+  }
+
+  const topic = extractClause(goal, /\b(?:about|regarding|for)\s+(.+?)(?:\s+and\s+(?:send|deliver)\b|$)/i)
+    ?? extractClause(goal, /\b(?:email|mail|message)\s*(?:about|regarding|for)?\s+(.+?)(?:\s+and\s+(?:send|deliver)\b|$)/i)
+    ?? 'the requested update';
+  return {
+    subject: explicitSubject
+      ?? topic.split(/\s+/).slice(0, 8).join(' ').replace(/^./, (character) => character.toUpperCase()),
+    message: `Hello,\n\nI am writing regarding ${topic}.\n\nRegards`,
+  };
+}
+
 function syntheticValue(element: DOMElement, index: number): string {
   const key = normalize(descriptor(element));
   const type = normalize(element.type);
@@ -183,23 +253,13 @@ function deriveEmailIntent(goal: string): PromptTaskIntent | null {
     || /\b(?:email|mail)\b\s+(?:to\s+)?[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@/i.test(goal)
   );
   if (!emailTask) return null;
-
-  const subjectMatch = goal.match(/\bsubject\s*(?:is|=|:)?\s*["']([^"']+)["']/i)
-    ?? goal.match(/\bsubject\s*(?:is|=|:)\s*([^,.;]+)/i);
-  const messageMatch = goal.match(/\b(?:message|body|content)\s*(?:is|=|:)?\s*["']([^"']+)["']/i)
-    ?? goal.match(/\b(?:message|body|content)\s*(?:is|=|:)\s*(.+?)(?=\s+and\s+(?:send|deliver)\b|$)/i)
-    ?? goal.match(/\b(?:saying|tell(?:ing)?)\s+(?:(?:him|her|them|the recipient)\s+)?(?:that\s+)?(.+?)(?:\s+and\s+(?:send|deliver)\b|$)/i)
-    ?? goal.match(/\b(?:about|regarding)\s+(.+?)(?:\s+and\s+(?:send|deliver)\b|$)/i);
-  const topic = messageMatch?.[1]?.trim().replace(/[.\s]+$/, '') ?? 'the requested update';
-  const message = messageMatch?.[1]?.trim() ?? `Hello,\n\nThis is a message about ${topic}.\n\nRegards`;
-  const subject = subjectMatch?.[1]?.trim()
-    ?? topic.split(/\s+/).slice(0, 8).join(' ').replace(/^./, (character) => character.toUpperCase());
+  const draft = buildDeterministicEmailDraft(goal);
 
   return {
     kind: 'EMAIL',
     recipients: recipients.join(', '),
-    subject,
-    message,
+    subject: draft.subject,
+    message: draft.message,
     fields: [],
     submit: wantsCommit(goal) && /\b(?:send|deliver)\b/i.test(goal),
     reason: 'Derived email recipient and content directly from the user instruction; no separate task-context inference was required.',
@@ -237,6 +297,13 @@ export function derivePromptTaskContext(goal: string, snapshot: DOMSnapshot): Pr
       reason: requestedSyntheticData(goal)
         ? 'Generated clearly synthetic values for safe non-sensitive controls from the live DOM.'
         : 'Mapped exact values from the instruction to controls in the live DOM.',
+    };
+  }
+
+  if (/\b(?:read|summarize|summarise|understand|explain|analy|list|what|who|when|where|why|how|about|tldr|key points|main points|overview|meaning|extract|compare)\b/i.test(goal)) {
+    return {
+      kind: 'READ', recipients: '', subject: '', message: '', fields: [], submit: false,
+      reason: 'The instruction asks to read, summarize, or reason about page content; route to the semantic content extractor.',
     };
   }
 

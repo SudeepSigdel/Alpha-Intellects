@@ -44,6 +44,97 @@ test('falls back to the last focused window when the side panel window has no ac
   expect(queryCalls).toBe(2);
 });
 
+test('extracts page content through EXTRACT_PAGE_CONTENT', async () => {
+  (globalThis as { chrome: unknown }).chrome = {
+    tabs: {
+      query: async () => [{ id: 7 }],
+    },
+    runtime: {
+      sendMessage: async (request: unknown) => {
+        expect(request).toMatchObject({ type: 'EXTRACT_PAGE_CONTENT', tabId: 7 });
+        return {
+          ok: true,
+          snapshot: {
+            snapshotId: 's1',
+            url: 'https://example.com/article',
+            title: 'Article',
+            blocks: [
+              { id: 'c1', type: 'heading', level: 1, text: 'Heading' },
+            ],
+          },
+        };
+      },
+    },
+  };
+
+  const controller = new ExtensionController();
+  const snapshot = await controller.extractPageContentSnapshot();
+
+  expect(snapshot.snapshotId).toBe('s1');
+  expect(snapshot.blocks).toHaveLength(1);
+  expect(snapshot.blocks[0]).toMatchObject({
+    id: 'c1',
+    type: 'heading',
+    level: 1,
+    text: 'Heading',
+  });
+});
+
+test('highlights trusted content blocks through HIGHLIGHT_CONTENT_BLOCKS', async () => {
+  (globalThis as { chrome: unknown }).chrome = {
+    tabs: { query: async () => [{ id: 7 }] },
+    runtime: {
+      sendMessage: async (request: unknown) => {
+        expect(request).toMatchObject({
+          type: 'HIGHLIGHT_CONTENT_BLOCKS',
+          tabId: 7,
+          blockIds: ['c2', 'c4'],
+          snapshotId: 's1',
+        });
+        return {
+          ok: true,
+          result: {
+            snapshotId: 's1',
+            orderedBlockIds: ['c2', 'c4'],
+            highlightedBlockIds: ['c2', 'c4'],
+            missingBlockIds: [],
+            scrolledBlockId: 'c2',
+          },
+        };
+      },
+    },
+  };
+
+  const controller = new ExtensionController();
+  const result = await controller.highlightContentBlocks(['c2', 'c4'], 's1');
+
+  expect(result).toEqual({
+    snapshotId: 's1',
+    orderedBlockIds: ['c2', 'c4'],
+    highlightedBlockIds: ['c2', 'c4'],
+    missingBlockIds: [],
+    scrolledBlockId: 'c2',
+  });
+});
+
+test('reports highlight failures from the runtime', async () => {
+  (globalThis as { chrome: unknown }).chrome = {
+    tabs: { query: async () => [{ id: 7 }] },
+    runtime: {
+      sendMessage: async () => ({
+        ok: false,
+        error: 'The active tab has no content script.',
+      }),
+    },
+  };
+
+  const controller = new ExtensionController();
+
+  await expect(controller.highlightContentBlocks(['c2'], 's1')).rejects.toThrow(
+    'The active tab has no content script',
+  );
+});
+
 test('throws an actionable error when no active tab can be found', async () => {
   (globalThis as { chrome: unknown }).chrome = {
     tabs: {

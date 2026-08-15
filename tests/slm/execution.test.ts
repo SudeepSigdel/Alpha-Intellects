@@ -35,6 +35,7 @@ const plan: ReadyPlanningResult = {
 
 function controllerMock() {
   return {
+    extractDOMSnapshot: vi.fn().mockResolvedValue(snapshot),
     type: vi.fn().mockResolvedValue({ success: true, action: 'TYPE', target: 'e1', value: 'Ada' }),
     click: vi.fn().mockResolvedValue({ success: true, action: 'CLICK', target: 'e4' }),
     select: vi.fn().mockResolvedValue({ success: true, action: 'SELECT', target: 'e3', value: 'Nepal' }),
@@ -93,6 +94,38 @@ test('blocks password typing before calling the browser controller', async () =>
 
   expect(result).toEqual({ allowed: false, reasonCode: 'SENSITIVE_TARGET' });
   expect(controller.type).not.toHaveBeenCalled();
+});
+
+test('rejects a stale proposal when the live DOM snapshot no longer matches the planned snapshot', async () => {
+  const stalePlan: ReadyPlanningResult = {
+    ...plan,
+    request: {
+      ...plan.request,
+      goal: 'Submit the form.',
+    },
+  };
+  const controller = {
+    ...controllerMock(),
+    extractDOMSnapshot: vi.fn().mockResolvedValue({
+      ...snapshot,
+      title: 'Updated Form',
+      elements: [
+        ...snapshot.elements,
+        { id: 'e5', tag: 'button', role: 'button', text: 'Changed' },
+      ],
+    }),
+  } as unknown as ExtensionController;
+
+  const result = await executeProposalSafely({
+    version: 1,
+    requestId: 'r1',
+    snapshotId: 's1',
+    type: 'CLICK',
+    targetId: 'e4',
+  }, stalePlan, controller);
+
+  expect(result).toEqual({ allowed: false, reasonCode: 'STALE_SNAPSHOT' });
+  expect(controller.click).not.toHaveBeenCalled();
 });
 
 test('does not submit a form unless the goal explicitly asks for submission', async () => {

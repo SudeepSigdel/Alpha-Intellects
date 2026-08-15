@@ -4,10 +4,19 @@ import {
   type ExecuteScriptOperation,
   type ExecuteScriptRequest,
   type ExecuteScriptResponse,
+  type ExtractContentRequest,
+  type ExtractContentResponse,
   type ExtractDomRequest,
   type ExtractDomResponse,
+  type ExtractPageContentRequest,
+  type ExtractPageContentResponse,
+  type HighlightContentBlocksRequest,
+  type HighlightContentBlocksResponse,
 } from '../contracts/extension-message-schema';
+import type { ContentSnapshot } from '../contracts/content-schema';
 import type { DOMSnapshot } from '../contracts/dom-schema';
+import type { PageContentSnapshot } from '../contracts/page-content-schema';
+import type { ContentHighlightResult } from '../content/content-highlighter';
 
 const TARGET_ATTRIBUTE = 'data-browser-interactive-id';
 
@@ -103,7 +112,7 @@ export class ExtensionController {
         if (tab.status === 'complete' && typeof tab.url === 'string') {
           return this.success('NAVIGATE', { value: tab.url });
         }
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await new Promise((resolve) => setTimeout(resolve, 25));
       }
       return this.failure('NAVIGATE', 'Timed out waiting for the destination page to load');
     } catch (error) {
@@ -260,6 +269,77 @@ export class ExtensionController {
     }
   }
 
+  async extractContentSnapshot(): Promise<ContentSnapshot> {
+    try {
+      const tabId = await this.getActiveTabId();
+      const response = await this.sendRuntimeMessage<ExtractContentRequest, ExtractContentResponse>({
+        type: EXTENSION_MESSAGE_TYPES.EXTRACT_CONTENT,
+        tabId,
+      });
+
+      if (!response.ok) {
+        if (response.error === 'No response from content script') {
+          throw new Error('The active tab has no content script. Open a regular webpage in the active tab and try again.');
+        }
+
+        throw new Error(response.error ?? 'Unknown content extraction failure');
+      }
+
+      return response.snapshot;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown runtime error';
+      throw new Error(`Could not extract content snapshot: ${message}`, { cause: error });
+    }
+  }
+
+  async extractPageContentSnapshot(): Promise<PageContentSnapshot> {
+    try {
+      const tabId = await this.getActiveTabId();
+      const response = await this.sendRuntimeMessage<ExtractPageContentRequest, ExtractPageContentResponse>({
+        type: EXTENSION_MESSAGE_TYPES.EXTRACT_PAGE_CONTENT,
+        tabId,
+      });
+
+      if (!response.ok) {
+        if (response.error === 'No response from content script') {
+          throw new Error('The active tab has no content script. Open a regular webpage in the active tab and try again.');
+        }
+
+        throw new Error(response.error ?? 'Unknown page content extraction failure');
+      }
+
+      return response.snapshot;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown runtime error';
+      throw new Error(`Could not extract page content snapshot: ${message}`, { cause: error });
+    }
+  }
+
+  async highlightContentBlocks(blockIds: readonly string[], snapshotId: string): Promise<ContentHighlightResult> {
+    try {
+      const tabId = await this.getActiveTabId();
+      const response = await this.sendRuntimeMessage<HighlightContentBlocksRequest, HighlightContentBlocksResponse>({
+        type: EXTENSION_MESSAGE_TYPES.HIGHLIGHT_CONTENT_BLOCKS,
+        tabId,
+        blockIds,
+        snapshotId,
+      });
+
+      if (!response.ok) {
+        if (response.error === 'No response from content script') {
+          throw new Error('The active tab has no content script. Open a regular webpage in the active tab and try again.');
+        }
+
+        throw new Error(response.error ?? 'Unknown highlight failure');
+      }
+
+      return response.result;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown runtime error';
+      throw new Error(`Could not highlight page content: ${message}`, { cause: error });
+    }
+  }
+
   async close(): Promise<void> {
     return Promise.resolve();
   }
@@ -298,9 +378,12 @@ export class ExtensionController {
         return this.failure(action, this.describeRunFailure(action, runResult?.reason), { target: normalizedTarget });
       }
 
+      const returnedValue = typeof runResult === 'object' && runResult !== null && 'value' in runResult && typeof (runResult as { value?: unknown }).value === 'string'
+        ? (runResult as { value: string }).value
+        : undefined;
       return this.success(action, {
         target: normalizedTarget,
-        ...(value !== undefined ? { value } : {}),
+        ...(returnedValue !== undefined ? { value: returnedValue } : {}),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown runtime error';
