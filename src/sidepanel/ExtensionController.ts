@@ -103,7 +103,7 @@ export class ExtensionController {
         if (tab.status === 'complete' && typeof tab.url === 'string') {
           return this.success('NAVIGATE', { value: tab.url });
         }
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await new Promise((resolve) => setTimeout(resolve, 25));
       }
       return this.failure('NAVIGATE', 'Timed out waiting for the destination page to load');
     } catch (error) {
@@ -298,9 +298,12 @@ export class ExtensionController {
         return this.failure(action, this.describeRunFailure(action, runResult?.reason), { target: normalizedTarget });
       }
 
+      const returnedValue = typeof runResult === 'object' && runResult !== null && 'value' in runResult && typeof (runResult as { value?: unknown }).value === 'string'
+        ? (runResult as { value: string }).value
+        : undefined;
       return this.success(action, {
         target: normalizedTarget,
-        ...(value !== undefined ? { value } : {}),
+        ...(returnedValue !== undefined ? { value: returnedValue } : {}),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown runtime error';

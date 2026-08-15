@@ -29,10 +29,10 @@ export async function runTargetActionInPage(
     clickable.click();
 
     if (emailSendControl) {
-      const deadline = Date.now() + 2_000;
+      const deadline = Date.now() + 1_000;
       while (Date.now() < deadline) {
         if (!clickable.isConnected || !composeDialog?.isConnected) return { ok: true };
-        await wait(50);
+        await wait(25);
       }
       return { ok: false, reason: 'send-not-confirmed' };
     }
@@ -146,7 +146,7 @@ export async function runTargetActionInPage(
     element.value = selected.value;
     element.dispatchEvent(new Event('input', { bubbles: true }));
     element.dispatchEvent(new Event('change', { bubbles: true }));
-    return { ok: true };
+    return { ok: true, value: selected.value };
   }
 
   if (element.getAttribute('role') === 'listbox' || element.getAttribute('role') === 'combobox') {
@@ -267,7 +267,7 @@ export async function runEmailComposeInPage(input: EmailComposeInput): Promise<P
     while (Date.now() < deadline) {
       const dialog = findComposeDialog();
       if (dialog) return dialog;
-      await wait(100);
+      await wait(50);
     }
     return null;
   };
@@ -279,7 +279,7 @@ export async function runEmailComposeInPage(input: EmailComposeInput): Promise<P
       .find((element) => /^compose\b/i.test(description(element)));
     if (!(composeButton instanceof HTMLElement)) return { ok: false, reason: 'compose-button-not-found' };
     composeButton.click();
-    dialog = await waitForComposeDialog(10_000);
+    dialog = await waitForComposeDialog(5_000);
   }
   if (!dialog) return { ok: false, reason: 'compose-dialog-not-found' };
 
@@ -329,7 +329,7 @@ export async function runEmailComposeInPage(input: EmailComposeInput): Promise<P
         bubbles: true, composed: true, cancelable: true,
       }));
     }
-    await wait(300);
+    await wait(100);
 
     dialog = findComposeDialog() ?? dialog;
     const committed = dialog.querySelector(
@@ -350,7 +350,7 @@ export async function runEmailComposeInPage(input: EmailComposeInput): Promise<P
   if (!(subjectInput instanceof HTMLInputElement)) return { ok: false, reason: 'subject-field-not-found' };
   setInputValue(subjectInput, input.subject);
   subjectInput.blur();
-  await wait(75);
+  await wait(25);
   dialog = findComposeDialog() ?? dialog;
   const currentSubject = Array.from(dialog.querySelectorAll('input'))
     .filter(isVisible)
@@ -386,7 +386,7 @@ export async function runEmailComposeInPage(input: EmailComposeInput): Promise<P
   body.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: input.message }));
   body.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   body.blur();
-  await wait(100);
+  await wait(25);
   if (normalizedText(body.innerText ?? body.textContent) !== normalizedText(input.message)) {
     return { ok: false, reason: 'message-not-set' };
   }
@@ -404,22 +404,22 @@ export async function runEmailComposeInPage(input: EmailComposeInput): Promise<P
     }) as HTMLElement | undefined ?? null;
 
   let sendButton: HTMLElement | null = null;
-  const sendReadyDeadline = Date.now() + 3_000;
+  const sendReadyDeadline = Date.now() + 1_500;
   while (Date.now() < sendReadyDeadline) {
     dialog = findComposeDialog() ?? dialog;
     sendButton = findSendButton(dialog);
     if (sendButton) break;
-    await wait(100);
+    await wait(50);
   }
   if (!sendButton) return { ok: false, reason: 'send-button-not-found' };
 
   sendButton.scrollIntoView({ block: 'center', inline: 'nearest' });
   sendButton.focus({ preventScroll: true });
   sendButton.click();
-  const deadline = Date.now() + 8_000;
+  const deadline = Date.now() + 4_000;
   while (Date.now() < deadline) {
     if (!sendButton.isConnected || !dialog.isConnected) return { ok: true };
-    await wait(100);
+    await wait(50);
   }
   return { ok: false, reason: 'send-not-confirmed' };
 }
@@ -447,14 +447,14 @@ export async function runFormSubmitInPage(
   element.focus({ preventScroll: true });
   element.click();
 
-  const deadline = Date.now() + 8_000;
+  const deadline = Date.now() + 4_000;
   while (Date.now() < deadline) {
     if (!element.isConnected || (form && !form.isConnected) || window.location.href !== initialUrl) {
       return { ok: true };
     }
     const currentText = (document.body.innerText ?? document.body.textContent ?? '').replace(/\s+/g, ' ').trim();
     if (currentText !== initialText && successPattern.test(currentText)) return { ok: true };
-    await wait(100);
+    await wait(50);
   }
   return { ok: false, reason: 'submission-not-confirmed' };
 }

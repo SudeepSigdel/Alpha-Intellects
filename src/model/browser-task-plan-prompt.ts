@@ -66,6 +66,7 @@ export function buildGeneratedFieldContentPrompt(input: {
     'Generate the final text to place in one browser form field.',
     'Return exactly one JSON object: {"text":"finished content"}.',
     'Do not return planning text, field instructions, markdown, JSON inside text, or commentary.',
+    'Rewrite the writing task into the final field text. Do not echo, paraphrase, or quote the instruction sentence.',
     'Do not invent credentials, payment details, government identifiers, secrets, or personal contact details.',
     'Produce complete, ready-to-use text rather than a greeting, outline, fragment, or draft starter.',
     'Never use unresolved placeholders such as [Name], {recipient}, <company>, or TBD.',

@@ -383,8 +383,32 @@ export async function analyzeBrowserTask(
   const base: InferenceRequestInput = { requestId: requestId('task-plan'), goal: goal.trim(), snapshot, responseKind: 'task_plan' };
   const rawPrompt = buildBrowserTaskPlanPrompt(base, capabilities);
   const attempts: TaskPlanAttemptDiagnostic[] = [];
+  const deterministicContext = derivePromptTaskContext(goal, snapshot);
   let first: BrowserTaskPlan;
   emitTaskPlanAnalysisEvent(options, { stage: 'INITIAL_PLAN_REQUESTED', requestId: base.requestId, pageMode: capabilities.mode });
+  if (capabilities.mode === 'MAIL_COMPOSER' && deterministicContext.kind === 'EMAIL') {
+    const fallback = createDeterministicFallbackPlan(goal, snapshot, capabilities);
+    emitTaskPlanAnalysisEvent(options, { stage: 'RECOVERY_PLAN_CREATED', pageMode: fallback.pageMode, stepCount: fallback.steps.length, commit: fallback.commit });
+    const fallbackValidation = validateRecoveredPlan(goal, snapshot, capabilities, fallback);
+    emitTaskPlanAnalysisEvent(options, { stage: fallbackValidation.valid ? 'RECOVERY_PLAN_VALIDATED' : 'RECOVERY_PLAN_REJECTED', pageMode: fallbackValidation.plan.pageMode, stepCount: fallbackValidation.plan.steps.length, commit: fallbackValidation.plan.commit });
+    attempts.push(planDiagnostic(
+      'deterministic-recovery',
+      fallbackValidation.valid ? 'accepted' : 'rejected',
+      fallbackValidation.plan,
+      fallbackValidation.errors,
+    ));
+    if (fallbackValidation.valid) {
+      return {
+        plan: fallbackValidation.plan,
+        capabilities,
+        snapshot,
+        source: 'deterministic-fallback',
+        rawPrompt,
+        summary: 'The mail composer task was resolved deterministically from the prompt, bypassing model inference.',
+        attempts,
+      };
+    }
+  }
   try {
     first = await model.inferTaskPlan({ ...base, prompt: rawPrompt });
     emitTaskPlanAnalysisEvent(options, { stage: 'INITIAL_PLAN_RECEIVED', requestId: base.requestId, pageMode: first.pageMode, stepCount: first.steps.length, commit: first.commit });
@@ -480,14 +504,35 @@ function looksLikeSubstantiveWritingTask(context: GeneratedTextValidationContext
 function generatedContentStyleHint(context: GeneratedTextValidationContext): string {
   const description = normalize([context.targetField, context.instruction].filter(Boolean).join(' '));
   if (!looksLikeSubstantiveWritingTask(context)) return '';
+  if (/\b(?:formal|professional)\b/.test(description) && /\b(?:absence|excuse|college|school|class|tomorrow|reason|not going|won't be|cannot attend|can't attend)\b/.test(description)) {
+    return 'Write a polished formal absence note or excuse in first-person prose. Turn the rough request into the final message itself, keep it concise, and do not repeat the instruction sentence.';
+  }
   if (/\b(?:short|brief|concise|succinct|one sentence|one-line|one line|quick reply|quick response|short note)\b/.test(description)) {
     return 'The user asked for a concise reply. Write a short but complete response with at least one full sentence, and do not leave the text as a greeting or fragment.';
   }
   return 'For prose fields such as messages, email bodies, invitations, requests, proposals, letters, summaries, and descriptions, write a complete standalone draft. Prefer at least two full sentences, and do not stop at a greeting, fragment, or outline.';
 }
 
+function echoesInstruction(value: string, instruction: string): boolean {
+  const output = normalize(value);
+  const source = normalize(instruction);
+  if (!output || !source) return false;
+  if (output === source || output.includes(source) || source.includes(output)) return true;
+
+  const outputTokens = new Set(output.split(' ').filter(Boolean));
+  const sourceTokens = source.split(' ').filter(Boolean);
+  if (sourceTokens.length < 6) return false;
+
+  const overlap = sourceTokens.filter((token, index) => outputTokens.has(token) && sourceTokens.indexOf(token) === index).length;
+  const coverage = overlap / sourceTokens.length;
+  return coverage >= 0.75 && outputTokens.size <= sourceTokens.length + 4;
+}
+
 function generatedContentRepairGuidance(error: string): string {
   const normalizedError = normalize(error);
+  if (normalizedError.includes('echo') || normalizedError.includes('repeat') || normalizedError.includes('rewrite')) {
+    return 'Rewrite the instruction into final field text instead of echoing it. Produce the message itself, not a paraphrase of the request, and keep the tone formal and complete.';
+  }
   if (normalizedError.includes('too short')) {
     return 'Expand the draft into a complete standalone response with at least two full sentences and enough detail to include the purpose and a clear next step. Do not return a fragment or greeting.';
   }
@@ -522,6 +567,20 @@ function summarizeGeneratedContentPrompt(prompt: string): string {
   return compactPreview(picked.length ? picked.join(' | ') : prompt, 180);
 }
 
+function deterministicEmailGeneratedContent(
+  goal: string,
+  snapshot: DOMSnapshot,
+  step: Extract<TaskPlanStep, { operation: 'GENERATE_AND_TYPE' }>,
+): string | null {
+  const context = derivePromptTaskContext(goal, snapshot);
+  if (context.kind !== 'EMAIL') return null;
+  const target = normalize(step.targetField);
+  if (/^(?:to recipients|recipient|recipients|send to)$/.test(target)) return context.recipients || null;
+  if (/^(?:subject|email subject|mail subject)$/.test(target)) return context.subject || null;
+  if (/^(?:message|message body|body|email body|mail body|content)$/.test(target)) return context.message || null;
+  return null;
+}
+
 function containsUnresolvedPlaceholder(value: string): boolean {
   return /\[(?:name|recipient|company|organization|organisation|title|date|time|location|email|phone|your[^\]]*)\]/i.test(value)
     || /\{(?:name|recipient|company|organization|organisation|title|date|time|location|email|phone)[^}]*\}/i.test(value)
@@ -546,6 +605,9 @@ export function validateGeneratedText(
   if (/^\s*[{[].*[}\]]\s*$/s.test(value)) return 'Generated content contains serialized JSON instead of final text.';
   if (containsUnresolvedPlaceholder(value)) return 'Generated content contains an unresolved placeholder.';
   if (/^(?:hi|hello|dear|greetings?)\b[^.!?\n]{0,100}[,:]?$/i.test(value)) return 'Generated content is only a greeting and not a complete message.';
+  if (typeof context.instruction === 'string' && context.instruction.trim() && echoesInstruction(value, context.instruction)) {
+    return 'Generated content echoes the instruction instead of rewriting it into final text.';
+  }
 
   if (looksLikeSubstantiveWritingTask(context)) {
     const words = value.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu) ?? [];
@@ -596,6 +658,32 @@ export async function generateTaskFieldContent(
   const lengthRule = typeof maxLength === 'number' ? ` Keep the final text within ${maxLength} characters.` : '';
   const validationContext = { instruction: step.instruction || goal, targetField: step.targetField, maxLength };
   const styleHint = generatedContentStyleHint(validationContext);
+  const deterministicEmailContent = deterministicEmailGeneratedContent(goal, snapshot, step);
+  if (deterministicEmailContent !== null) {
+    emitGeneratedContentEvent(options, {
+      stage: 'GENERATION_REQUESTED',
+      targetField: step.targetField,
+      promptLength: 0,
+      promptPreview: 'Deterministic email draft derived from the instruction.',
+    });
+    emitGeneratedContentEvent(options, {
+      stage: 'GENERATION_RECEIVED',
+      targetField: step.targetField,
+      generatedLength: deterministicEmailContent.length,
+      outputPreview: compactPreview(deterministicEmailContent, 80),
+    });
+    const error = validateGeneratedText(deterministicEmailContent, validationContext);
+    if (error) {
+      emitGeneratedContentEvent(options, { stage: 'CONTENT_REJECTED', targetField: step.targetField, generatedLength: deterministicEmailContent.length, reason: error });
+      throw new Error(`Generated field content failed validation: ${error}`);
+    }
+    emitGeneratedContentEvent(options, {
+      stage: 'CONTENT_VALIDATED',
+      targetField: step.targetField,
+      generatedLength: deterministicEmailContent.trim().length,
+    });
+    return deterministicEmailContent.trim();
+  }
   const prompt = buildGeneratedFieldContentPrompt({
     targetField: step.targetField,
     instruction: `${step.instruction || goal}${lengthRule}`,
