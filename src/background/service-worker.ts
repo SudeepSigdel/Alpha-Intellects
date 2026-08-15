@@ -1,6 +1,8 @@
 import {
   EXTENSION_MESSAGE_TYPES,
   type ExecuteScriptRequest,
+  type ExtractContentRequest,
+  type ExtractContentResponse,
   type ExtractDomRequest,
   type ExtractDomResponse,
   type HealthCheckRequest,
@@ -33,15 +35,18 @@ async function ensureContentScriptInjected(tabId: number): Promise<void> {
   });
 }
 
-async function requestDomSnapshot(tabId: number): Promise<ExtractDomResponse> {
-  try {
-    const response = (await chrome.tabs.sendMessage(tabId, {
-      type: EXTENSION_MESSAGE_TYPES.EXTRACT_DOM,
+async function requestSnapshotFromTab<TResponse>(tabId: number, messageType: string): Promise<TResponse> {
+  const sendRequest = (): Promise<TResponse | undefined> =>
+    chrome.tabs.sendMessage(tabId, {
+      type: messageType,
       tabId,
-    })) as ExtractDomResponse | undefined;
+    }) as Promise<TResponse | undefined>;
+
+  try {
+    const response = await sendRequest();
 
     if (!response) {
-      return { ok: false, error: 'No response from content script' };
+      return { ok: false, error: 'No response from content script' } as TResponse;
     }
 
     return response;
@@ -53,17 +58,14 @@ async function requestDomSnapshot(tabId: number): Promise<ExtractDomResponse> {
         return {
           ok: false,
           error: 'The active tab has no content script and could not be injected. Reload a regular webpage and try again.',
-        };
+        } as TResponse;
       }
 
       try {
-        const retryResponse = (await chrome.tabs.sendMessage(tabId, {
-          type: EXTENSION_MESSAGE_TYPES.EXTRACT_DOM,
-          tabId,
-        })) as ExtractDomResponse | undefined;
+        const retryResponse = await sendRequest();
 
         if (!retryResponse) {
-          return { ok: false, error: 'No response from content script' };
+          return { ok: false, error: 'No response from content script' } as TResponse;
         }
 
         return retryResponse;
@@ -72,17 +74,25 @@ async function requestDomSnapshot(tabId: number): Promise<ExtractDomResponse> {
           return {
             ok: false,
             error: 'The active tab has no content script. Reload a regular webpage and try again.',
-          };
+          } as TResponse;
         }
 
         const messageText = retryError instanceof Error ? retryError.message : 'Unknown extraction error';
-        return { ok: false, error: messageText };
+        return { ok: false, error: messageText } as TResponse;
       }
     }
 
     const messageText = error instanceof Error ? error.message : 'Unknown extraction error';
-    return { ok: false, error: messageText };
+    return { ok: false, error: messageText } as TResponse;
   }
+}
+
+function requestDomSnapshot(tabId: number): Promise<ExtractDomResponse> {
+  return requestSnapshotFromTab<ExtractDomResponse>(tabId, EXTENSION_MESSAGE_TYPES.EXTRACT_DOM);
+}
+
+function requestContentSnapshot(tabId: number): Promise<ExtractContentResponse> {
+  return requestSnapshotFromTab<ExtractContentResponse>(tabId, EXTENSION_MESSAGE_TYPES.EXTRACT_CONTENT);
 }
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
@@ -113,6 +123,27 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
       } catch (error) {
         const messageText = error instanceof Error ? error.message : 'Unknown extraction error';
         sendResponse({ ok: false, error: messageText } satisfies ExtractDomResponse);
+      }
+    })();
+
+    return true;
+  }
+
+  const extractContentRequest = message as Partial<ExtractContentRequest>;
+
+  if (extractContentRequest?.type === EXTENSION_MESSAGE_TYPES.EXTRACT_CONTENT) {
+    void (async () => {
+      try {
+        const tabId = extractContentRequest.tabId;
+        if (typeof tabId !== 'number') {
+          sendResponse({ ok: false, error: 'Invalid extraction request' } satisfies ExtractContentResponse);
+          return;
+        }
+
+        sendResponse(await requestContentSnapshot(tabId));
+      } catch (error) {
+        const messageText = error instanceof Error ? error.message : 'Unknown extraction error';
+        sendResponse({ ok: false, error: messageText } satisfies ExtractContentResponse);
       }
     })();
 

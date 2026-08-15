@@ -12,6 +12,7 @@ export type AgentTracePhase =
   | 'PLAN_REPAIR'
   | 'PLAN_RECOVERY'
   | 'CONTENT_GENERATION'
+  | 'CONTENT_EXTRACTION'
   | 'TARGET_RESOLUTION'
   | 'AUTHORIZATION'
   | 'BROWSER_EXECUTION'
@@ -69,7 +70,7 @@ const SAFE_DETAIL_KEYS = new Set([
   'modelId', 'phase', 'expectedLength', 'retainedLength', 'generatedLength', 'retry',
   'allowed', 'status', 'elementCount', 'capabilityCount', 'completedFields', 'failedFields',
   'blockerCount', 'maximumSteps', 'stepIndex', 'responseKind', 'promptLength', 'promptPreview',
-  'outputPreview',
+  'outputPreview', 'blockCount',
 ]);
 
 function redactText(input: string): string {

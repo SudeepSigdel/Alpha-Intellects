@@ -300,6 +300,13 @@ export function derivePromptTaskContext(goal: string, snapshot: DOMSnapshot): Pr
     };
   }
 
+  if (/\b(?:read|summarize|summarise|understand|explain|analy|list|what|who|when|where|why|how|about|tldr|key points|main points|overview|meaning|extract|compare)\b/i.test(goal)) {
+    return {
+      kind: 'READ', recipients: '', subject: '', message: '', fields: [], submit: false,
+      reason: 'The instruction asks to read, summarize, or reason about page content; route to the semantic content extractor.',
+    };
+  }
+
   return {
     kind: 'ACTION', recipients: '', subject: '', message: '', fields: [], submit: false,
     reason: 'No deterministic email or form context was needed; continue with the guarded local SLM action planner.',

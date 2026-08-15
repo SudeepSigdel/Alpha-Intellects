@@ -4,9 +4,12 @@ import {
   type ExecuteScriptOperation,
   type ExecuteScriptRequest,
   type ExecuteScriptResponse,
+  type ExtractContentRequest,
+  type ExtractContentResponse,
   type ExtractDomRequest,
   type ExtractDomResponse,
 } from '../contracts/extension-message-schema';
+import type { ContentSnapshot } from '../contracts/content-schema';
 import type { DOMSnapshot } from '../contracts/dom-schema';
 
 const TARGET_ATTRIBUTE = 'data-browser-interactive-id';
@@ -257,6 +260,29 @@ export class ExtensionController {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown runtime error';
       throw new Error(`Could not extract DOM snapshot: ${message}`, { cause: error });
+    }
+  }
+
+  async extractContentSnapshot(): Promise<ContentSnapshot> {
+    try {
+      const tabId = await this.getActiveTabId();
+      const response = await this.sendRuntimeMessage<ExtractContentRequest, ExtractContentResponse>({
+        type: EXTENSION_MESSAGE_TYPES.EXTRACT_CONTENT,
+        tabId,
+      });
+
+      if (!response.ok) {
+        if (response.error === 'No response from content script') {
+          throw new Error('The active tab has no content script. Open a regular webpage in the active tab and try again.');
+        }
+
+        throw new Error(response.error ?? 'Unknown content extraction failure');
+      }
+
+      return response.snapshot;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown runtime error';
+      throw new Error(`Could not extract content snapshot: ${message}`, { cause: error });
     }
   }
 
