@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Account Settings</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Inter, Arial, Helvetica, sans-serif;
+        background: #eef2f8;
+        color: #1f2937;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(circle at top right, rgba(255, 255, 255, 0.95), transparent 36%),
+          linear-gradient(180deg, #edf2ff 0%, #f8f3ea 100%);
+      }
+
+      main {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 32px 20px 72px;
+      }
+
+      .card {
+        border: 1px solid rgba(31, 41, 55, 0.12);
+        border-radius: 24px;
+        background: rgba(255, 255, 255, 0.9);
+        box-shadow: 0 24px 70px rgba(31, 41, 55, 0.08);
+        overflow: hidden;
+      }
+
+      header, section {
+        padding: 28px;
+      }
+
+      header {
+        border-bottom: 1px solid rgba(31, 41, 55, 0.08);
+      }
+
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      a {
+        color: #0f766e;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      a:hover { text-decoration: underline; }
+
+      .grid {
+        display: grid;
+        gap: 18px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .field {
+        display: grid;
+        gap: 8px;
+      }
+
+      label {
+        font-weight: 700;
+      }
+
+      input,
+      select,
+      button {
+        font: inherit;
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(31, 41, 55, 0.18);
+      }
+
+      button {
+        cursor: pointer;
+        background: #111827;
+        color: #fff;
+        border-color: #111827;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 18px;
+      }
+
+      .button-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(15, 23, 42, 0.16);
+        background: #fff;
+        color: #111827;
+      }
+
+      @media (max-width: 720px) {
+        .grid { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="card">
+        <header>
+          <h1>Account Settings</h1>
+          <p>
+            Update account preferences, review the active plan, and save changes from this page.
+          </p>
+          <nav aria-label="Primary">
+            <a data-browser-target="settings-home-link" href="/test-pages/agent-home.html">Home</a>
+            <a data-browser-target="settings-pricing-link" href="/test-pages/agent-pricing.html">Pricing</a>
+            <a data-browser-target="settings-refunds-link" href="/test-pages/agent-refunds.html">Refund policy</a>
+          </nav>
+        </header>
+
+        <section>
+          <div class="grid">
+            <div class="field">
+              <label for="email">Email</label>
+              <input id="email" data-browser-target="settings-email" type="email" value="person@example.com" />
+            </div>
+
+            <div class="field">
+              <label for="plan">Plan</label>
+              <select id="plan" data-browser-target="settings-plan">
+                <option value="Starter">Starter</option>
+                <option value="Premium" selected>Premium</option>
+                <option value="Enterprise">Enterprise</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="timezone">Timezone</label>
+              <input id="timezone" data-browser-target="settings-timezone" type="text" value="Asia/Katmandu" />
+            </div>
+
+            <div class="field">
+              <label for="notifications">Notifications</label>
+              <select id="notifications" data-browser-target="settings-notifications">
+                <option value="all">All updates</option>
+                <option value="important" selected>Important only</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button data-browser-target="settings-save" type="button">Save changes</button>
+            <a class="button-link" data-browser-target="settings-open-pricing" href="/test-pages/agent-pricing.html">Select annual plan</a>
+            <a class="button-link" data-browser-target="settings-open-refunds" href="/test-pages/agent-refunds.html">Review refund policy</a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

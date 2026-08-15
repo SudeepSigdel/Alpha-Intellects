@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pricing</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Inter, Arial, Helvetica, sans-serif;
+        background: #eff3f8;
+        color: #1f2937;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(circle at top right, rgba(255, 255, 255, 0.95), transparent 36%),
+          linear-gradient(180deg, #eef4ff 0%, #f7f2ea 100%);
+      }
+
+      main {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 32px 20px 72px;
+      }
+
+      .card {
+        border: 1px solid rgba(31, 41, 55, 0.12);
+        border-radius: 24px;
+        background: rgba(255, 255, 255, 0.9);
+        box-shadow: 0 24px 70px rgba(31, 41, 55, 0.08);
+        overflow: hidden;
+      }
+
+      header, section {
+        padding: 28px;
+      }
+
+      header {
+        border-bottom: 1px solid rgba(31, 41, 55, 0.08);
+      }
+
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      a {
+        color: #0f766e;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      a:hover { text-decoration: underline; }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 12px;
+      }
+
+      th, td {
+        padding: 12px 14px;
+        border-bottom: 1px solid rgba(31, 41, 55, 0.08);
+        text-align: left;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 16px;
+      }
+
+      .button-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(15, 23, 42, 0.16);
+        background: #111827;
+        color: #fff;
+      }
+
+      .button-link.secondary {
+        background: #fff;
+        color: #111827;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="card">
+        <header>
+          <h1>Pricing</h1>
+          <p>
+            Compare the available plans and choose the one that matches the amount of usage you need.
+          </p>
+          <nav aria-label="Primary">
+            <a data-browser-target="pricing-home-link" href="/test-pages/agent-home.html">Home</a>
+            <a data-browser-target="pricing-refunds-link" href="/test-pages/agent-refunds.html">Refund policy</a>
+            <a data-browser-target="pricing-settings-link" href="/test-pages/agent-settings.html">Settings</a>
+          </nav>
+        </header>
+
+        <section>
+          <h2>Plan table</h2>
+          <table aria-label="Pricing table">
+            <thead>
+              <tr>
+                <th>Plan</th>
+                <th>Monthly</th>
+                <th>Annual</th>
+                <th>Best for</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Starter</td>
+                <td>$9</td>
+                <td>$90</td>
+                <td>Light usage and personal projects.</td>
+              </tr>
+              <tr>
+                <td>Premium</td>
+                <td>$19</td>
+                <td>$190</td>
+                <td>Teams that need more automation.</td>
+              </tr>
+              <tr>
+                <td>Enterprise</td>
+                <td>Contact us</td>
+                <td>Contact us</td>
+                <td>Custom compliance and support.</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="actions">
+            <a class="button-link" data-browser-target="pricing-annual-plan" href="/test-pages/agent-settings.html">Select annual plan</a>
+            <a class="button-link secondary" data-browser-target="pricing-refund-link" href="/test-pages/agent-refunds.html">Read refund policy</a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

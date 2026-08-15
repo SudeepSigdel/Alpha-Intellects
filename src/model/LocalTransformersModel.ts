@@ -31,6 +31,10 @@ export function resolveTransformersModelSource(config: LocalModelConfig): string
 }
 
 const buildPrompt = (request: ModelRequest): string => {
+  if (request.prompt) {
+    return request.prompt;
+  }
+
   const context = request.context?.trim();
 
   if (!context) {

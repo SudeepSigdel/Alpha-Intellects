@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Alpha Help Center</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Inter, Arial, Helvetica, sans-serif;
+        background: #f5f2ea;
+        color: #1f2937;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(circle at top left, rgba(255, 255, 255, 0.95), transparent 38%),
+          linear-gradient(180deg, #f8f3e9 0%, #edf2ff 100%);
+      }
+
+      main {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 32px 20px 72px;
+      }
+
+      .shell {
+        border: 1px solid rgba(31, 41, 55, 0.12);
+        border-radius: 24px;
+        background: rgba(255, 255, 255, 0.84);
+        box-shadow: 0 24px 70px rgba(31, 41, 55, 0.08);
+        overflow: hidden;
+      }
+
+      header {
+        display: grid;
+        gap: 12px;
+        padding: 28px;
+        border-bottom: 1px solid rgba(31, 41, 55, 0.08);
+      }
+
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      a, button {
+        font: inherit;
+      }
+
+      a {
+        color: #0f766e;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      a:hover { text-decoration: underline; }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        width: fit-content;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(15, 118, 110, 0.1);
+        color: #115e59;
+        font-size: 0.82rem;
+        font-weight: 700;
+      }
+
+      .content {
+        display: grid;
+        gap: 22px;
+        padding: 28px;
+      }
+
+      .grid {
+        display: grid;
+        gap: 18px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .card {
+        border: 1px solid rgba(31, 41, 55, 0.1);
+        border-radius: 18px;
+        background: #fff;
+        padding: 18px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      th, td {
+        padding: 10px 12px;
+        border-bottom: 1px solid rgba(31, 41, 55, 0.08);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .button-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(15, 23, 42, 0.16);
+        background: #111827;
+        color: #fff;
+      }
+
+      .button-link.secondary {
+        background: #fff;
+        color: #111827;
+      }
+
+      ul {
+        margin: 0;
+        padding-left: 20px;
+      }
+
+      @media (max-width: 720px) {
+        .grid { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="shell">
+        <header>
+          <span class="chip">Alpha Intellects local fixture</span>
+          <h1>Help Center Home</h1>
+          <p>
+            This local site simulates a small product website with navigation, policy content,
+            account settings, and pricing details for browser-agent integration tests.
+          </p>
+          <nav aria-label="Primary">
+            <a data-browser-target="home-link" href="/test-pages/agent-home.html">Home</a>
+            <a data-browser-target="pricing-link" href="/test-pages/agent-pricing.html">Pricing</a>
+            <a data-browser-target="refunds-link" href="/test-pages/agent-refunds.html">Refund policy</a>
+            <a data-browser-target="settings-link" href="/test-pages/agent-settings.html">Settings</a>
+          </nav>
+        </header>
+
+        <section class="content">
+          <div class="grid">
+            <article class="card">
+              <h2>What lives here</h2>
+              <p>
+                The site contains a pricing page, a refund policy page, and an account settings page.
+                Each page has real navigation links so the browser runtime can move between pages.
+              </p>
+              <ul>
+                <li>Home page summary</li>
+                <li>Pricing page with a plan table</li>
+                <li>Refund policy with a 30 day window</li>
+                <li>Settings page with account controls</li>
+              </ul>
+            </article>
+
+            <article class="card">
+              <h2>Quick facts</h2>
+              <table aria-label="Site overview">
+                <thead>
+                  <tr>
+                    <th>Page</th>
+                    <th>Purpose</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Pricing</td>
+                    <td>Shows monthly and annual plans.</td>
+                  </tr>
+                  <tr>
+                    <td>Refund policy</td>
+                    <td>Explains when refunds are available.</td>
+                  </tr>
+                  <tr>
+                    <td>Settings</td>
+                    <td>Contains account preferences and controls.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </article>
+          </div>
+
+          <article class="card">
+            <h2>Helpful actions</h2>
+            <p>
+              Use these links to exercise browser actions against trusted interactive targets.
+            </p>
+            <div class="actions">
+              <a class="button-link" data-browser-target="home-open-pricing" href="/test-pages/agent-pricing.html">Open pricing page</a>
+              <a class="button-link secondary" data-browser-target="home-open-refunds" href="/test-pages/agent-refunds.html">Open refund policy</a>
+              <a class="button-link secondary" data-browser-target="home-open-settings" href="/test-pages/agent-settings.html">Open settings page</a>
+            </div>
+          </article>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

@@ -5,6 +5,10 @@ import {
   type ExtractContentResponse,
   type ExtractDomRequest,
   type ExtractDomResponse,
+  type ExtractPageContentRequest,
+  type ExtractPageContentResponse,
+  type HighlightContentBlocksRequest,
+  type HighlightContentBlocksResponse,
   type HealthCheckRequest,
   type BackgroundHealthCheckResponse,
 } from '../contracts/extension-message-schema';
@@ -35,18 +39,14 @@ async function ensureContentScriptInjected(tabId: number): Promise<void> {
   });
 }
 
-async function requestSnapshotFromTab<TResponse>(tabId: number, messageType: string): Promise<TResponse> {
-  const sendRequest = (): Promise<TResponse | undefined> =>
-    chrome.tabs.sendMessage(tabId, {
-      type: messageType,
-      tabId,
-    }) as Promise<TResponse | undefined>;
+type SnapshotRequest = ExtractDomRequest | ExtractContentRequest | ExtractPageContentRequest | HighlightContentBlocksRequest;
 
+async function requestSnapshotFromTab<TResponse extends { ok: boolean }>(tabId: number, request: SnapshotRequest): Promise<TResponse> {
   try {
-    const response = await sendRequest();
+    const response = (await chrome.tabs.sendMessage(tabId, request)) as TResponse | undefined;
 
     if (!response) {
-      return { ok: false, error: 'No response from content script' } as TResponse;
+      return { ok: false, error: 'No response from content script' } as unknown as TResponse;
     }
 
     return response;
@@ -58,14 +58,14 @@ async function requestSnapshotFromTab<TResponse>(tabId: number, messageType: str
         return {
           ok: false,
           error: 'The active tab has no content script and could not be injected. Reload a regular webpage and try again.',
-        } as TResponse;
+        } as unknown as TResponse;
       }
 
       try {
-        const retryResponse = await sendRequest();
+        const retryResponse = (await chrome.tabs.sendMessage(tabId, request)) as TResponse | undefined;
 
         if (!retryResponse) {
-          return { ok: false, error: 'No response from content script' } as TResponse;
+          return { ok: false, error: 'No response from content script' } as unknown as TResponse;
         }
 
         return retryResponse;
@@ -74,30 +74,45 @@ async function requestSnapshotFromTab<TResponse>(tabId: number, messageType: str
           return {
             ok: false,
             error: 'The active tab has no content script. Reload a regular webpage and try again.',
-          } as TResponse;
+          } as unknown as TResponse;
         }
 
         const messageText = retryError instanceof Error ? retryError.message : 'Unknown extraction error';
-        return { ok: false, error: messageText } as TResponse;
+        return { ok: false, error: messageText } as unknown as TResponse;
       }
     }
 
     const messageText = error instanceof Error ? error.message : 'Unknown extraction error';
-    return { ok: false, error: messageText } as TResponse;
+    return { ok: false, error: messageText } as unknown as TResponse;
   }
 }
 
 function requestDomSnapshot(tabId: number): Promise<ExtractDomResponse> {
-  return requestSnapshotFromTab<ExtractDomResponse>(tabId, EXTENSION_MESSAGE_TYPES.EXTRACT_DOM);
+  return requestSnapshotFromTab<ExtractDomResponse>(tabId, {
+    type: EXTENSION_MESSAGE_TYPES.EXTRACT_DOM,
+    tabId,
+  });
 }
 
 function requestContentSnapshot(tabId: number): Promise<ExtractContentResponse> {
-  return requestSnapshotFromTab<ExtractContentResponse>(tabId, EXTENSION_MESSAGE_TYPES.EXTRACT_CONTENT);
+  return requestSnapshotFromTab<ExtractContentResponse>(tabId, {
+    type: EXTENSION_MESSAGE_TYPES.EXTRACT_CONTENT,
+    tabId,
+  });
+}
+
+function requestPageContentSnapshot(tabId: number): Promise<ExtractPageContentResponse> {
+  return requestSnapshotFromTab<ExtractPageContentResponse>(tabId, {
+    type: EXTENSION_MESSAGE_TYPES.EXTRACT_PAGE_CONTENT,
+    tabId,
+  });
 }
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
   const request = message as Partial<ExecuteScriptRequest>;
   const extractRequest = message as Partial<ExtractDomRequest>;
+  const extractContentRequest = message as Partial<ExtractContentRequest>;
+  const extractPageContentRequest = message as Partial<ExtractPageContentRequest>;
   const healthCheckRequest = message as Partial<HealthCheckRequest>;
 
   if (healthCheckRequest?.type === EXTENSION_MESSAGE_TYPES.HEALTH_CHECK) {
@@ -129,8 +144,6 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
     return true;
   }
 
-  const extractContentRequest = message as Partial<ExtractContentRequest>;
-
   if (extractContentRequest?.type === EXTENSION_MESSAGE_TYPES.EXTRACT_CONTENT) {
     void (async () => {
       try {
@@ -144,6 +157,52 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
       } catch (error) {
         const messageText = error instanceof Error ? error.message : 'Unknown extraction error';
         sendResponse({ ok: false, error: messageText } satisfies ExtractContentResponse);
+      }
+    })();
+
+    return true;
+  }
+
+  if (extractPageContentRequest?.type === EXTENSION_MESSAGE_TYPES.EXTRACT_PAGE_CONTENT) {
+    void (async () => {
+      try {
+        const tabId = extractPageContentRequest.tabId;
+        if (typeof tabId !== 'number') {
+          sendResponse({ ok: false, error: 'Invalid extraction request' } satisfies ExtractPageContentResponse);
+          return;
+        }
+
+        sendResponse(await requestPageContentSnapshot(tabId));
+      } catch (error) {
+        const messageText = error instanceof Error ? error.message : 'Unknown extraction error';
+        sendResponse({ ok: false, error: messageText } satisfies ExtractPageContentResponse);
+      }
+    })();
+
+    return true;
+  }
+
+  const highlightRequest = message as Partial<HighlightContentBlocksRequest>;
+  if (highlightRequest?.type === EXTENSION_MESSAGE_TYPES.HIGHLIGHT_CONTENT_BLOCKS) {
+    void (async () => {
+      try {
+        const tabId = highlightRequest.tabId;
+        if (typeof tabId !== 'number' || !Array.isArray(highlightRequest.blockIds) || typeof highlightRequest.snapshotId !== 'string') {
+          sendResponse({ ok: false, error: 'Invalid highlight request' } satisfies HighlightContentBlocksResponse);
+          return;
+        }
+
+        sendResponse(await requestSnapshotFromTab<HighlightContentBlocksResponse>(tabId, {
+          type: EXTENSION_MESSAGE_TYPES.HIGHLIGHT_CONTENT_BLOCKS,
+          tabId,
+          blockIds: highlightRequest.blockIds,
+          snapshotId: highlightRequest.snapshotId,
+          attributeName: highlightRequest.attributeName,
+          highlightDurationMs: highlightRequest.highlightDurationMs,
+        }));
+      } catch (error) {
+        const messageText = error instanceof Error ? error.message : 'Unknown highlight error';
+        sendResponse({ ok: false, error: messageText } satisfies HighlightContentBlocksResponse);
       }
     })();
 
