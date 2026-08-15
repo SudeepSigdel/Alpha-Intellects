@@ -25,6 +25,13 @@ const contactSnapshot: DOMSnapshot = {
   ],
 };
 
+const mailSnapshot: DOMSnapshot = {
+  snapshotId: 'mail-1',
+  url: 'https://mail.google.com/mail/u/0/#compose',
+  title: 'Compose - Gmail',
+  elements: [],
+};
+
 function model(plans: BrowserTaskPlan[], contents: GeneratedFieldContent[] = []): BrowserTaskModel {
   return {
     inferTaskPlan: vi.fn(async () => {
@@ -195,6 +202,33 @@ describe('DOM-grounded SLM planning', () => {
     expect(fake.inferTaskPlan).toHaveBeenCalledTimes(2);
   });
 
+  it('bypasses model planning for deterministic mail composer tasks', async () => {
+    const fake: BrowserTaskModel = {
+      inferTaskPlan: vi.fn(async () => {
+        throw new Error('model should not be called for deterministic mail planning');
+      }),
+      generateFieldContent: vi.fn(async () => ({ text: 'unused' })),
+    };
+
+    const analysis = await analyzeBrowserTask(
+      'Send a formal email to advisor@example.com about not being able to attend college tomorrow.',
+      mailSnapshot,
+      fake,
+    );
+
+    expect(analysis.source).toBe('deterministic-fallback');
+    expect(analysis.plan).toMatchObject({
+      pageMode: 'MAIL_COMPOSER',
+      commit: 'SEND',
+      steps: [
+        { operation: 'TYPE_EXACT', targetField: 'To recipients', value: 'advisor@example.com' },
+        { operation: 'TYPE_EXACT', targetField: 'Subject', value: 'Absence for tomorrow' },
+        { operation: 'TYPE_EXACT', targetField: 'Message Body', value: expect.stringContaining('unable to attend college tomorrow') },
+      ],
+    });
+    expect(fake.inferTaskPlan).not.toHaveBeenCalled();
+  });
+
   it('never maps a recipient address into the contact form sender Email field', () => {
     const compatibility = validateTaskPlanCompatibility(goal, contactSnapshot, detectPageCapabilities(contactSnapshot), {
       pageMode: 'CONTACT_FORM',
@@ -247,6 +281,24 @@ describe('DOM-grounded SLM planning', () => {
 });
 
 describe('generated field content', () => {
+  it('uses deterministic email drafting instead of invoking the model for mail tasks', async () => {
+    const fake = model([]);
+    const text = await generateTaskFieldContent(
+      'Send a formal email to advisor@example.com about not being able to attend college tomorrow.',
+      contactSnapshot,
+      {
+        operation: 'GENERATE_AND_TYPE',
+        targetField: 'Message',
+        instruction: 'Write the email body.',
+      },
+      fake,
+    );
+
+    expect(text).toContain('unable to attend college tomorrow');
+    expect(text).toContain('Please excuse my absence');
+    expect(fake.generateFieldContent).not.toHaveBeenCalled();
+  });
+
   it('repairs prompt residue before returning final text', async () => {
     const fake = model([], [
       { text: 'GENERATE_AND_TYPE targetField Message fill this field' },
@@ -260,6 +312,26 @@ describe('generated field content', () => {
     );
     expect(text).toContain('warmly invited');
     expect(fake.generateFieldContent).toHaveBeenCalledTimes(2);
+  });
+
+  it('repairs echoed instructions into a formal standalone excuse', async () => {
+    const instruction = 'Not going to college tomorrow, make it formal with a fake reason.';
+    const fake = model([], [
+      { text: instruction },
+      { text: 'Hello,\n\nI will not be able to attend college tomorrow due to an unexpected family commitment. Please accept my apologies for the inconvenience, and thank you for your understanding.\n\nRegards' },
+    ]);
+
+    const text = await generateTaskFieldContent(
+      'Write a formal absence note for college tomorrow.',
+      contactSnapshot,
+      { operation: 'GENERATE_AND_TYPE', targetField: 'Message', instruction },
+      fake,
+    );
+
+    expect(text).toContain('will not be able to attend college tomorrow');
+    expect(text).toContain('unexpected family commitment');
+    expect(fake.generateFieldContent).toHaveBeenCalledTimes(2);
+    expect((fake.generateFieldContent as ReturnType<typeof vi.fn>).mock.calls[1]?.[0].prompt).toContain('Rewrite the writing task into the final field text');
   });
 
   it('repairs an incomplete placeholder greeting before filling a message field', async () => {

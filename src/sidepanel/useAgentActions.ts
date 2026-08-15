@@ -50,6 +50,9 @@ const IDLE_FLOW: AgentFlowState = {
   detail: 'Prepare the local model, focus a webpage, and enter one complete instruction.',
 };
 
+const POST_ACTION_PAUSE_MS = 0;
+const RETRY_PAUSE_MS = 0;
+
 function currentTime(): string {
   return new Date().toLocaleTimeString('en-GB', { hour12: false });
 }
@@ -81,6 +84,17 @@ function actionFingerprint(proposal: ActionProposal): string {
   if (proposal.type === 'TYPE' || proposal.type === 'SELECT') return `${proposal.type}:${proposal.targetId}:${proposal.value}`;
   if (proposal.type === 'NAVIGATE') return `NAVIGATE:${proposal.url}`;
   return `SCROLL:${proposal.value}`;
+}
+
+function canTrustExecutionResult(
+  proposal: ActionProposal,
+  resolutionValue: string,
+  executionResult: unknown,
+): executionResult is { success: true; value?: string } {
+  if (proposal.type !== 'TYPE' && proposal.type !== 'SELECT') return false;
+  if (!executionResult || typeof executionResult !== 'object') return false;
+  const result = executionResult as { success?: unknown; value?: unknown };
+  return result.success === true && typeof result.value === 'string' && result.value === resolutionValue;
 }
 
 function planDetails(analysis: Awaited<ReturnType<typeof analyzeBrowserTask>>): string {
@@ -367,7 +381,7 @@ export function useAgentActions() {
           return;
         }
       }
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => setTimeout(resolve, POST_ACTION_PAUSE_MS));
     }
     setFlow({ stage: 'partial', label: 'General-page step limit reached', detail: 'The guarded planner stopped after eight actions. Completed actions were preserved.' });
     addEntry({ status: 'PARTIAL', action: 'MODEL STEP LIMIT REACHED', capability: 'CONTEXT', note: 'The guarded planner stopped after eight actions. Completed actions were preserved.' }, 'W');
@@ -552,20 +566,36 @@ export function useAgentActions() {
           addEntry({ status: completedFields > 0 ? 'PARTIAL' : 'BLOCKED', action: formatProposal(proposal), capability: proposal.type, note: `Field action was blocked: ${execution.reasonCode}` }, 'W');
           continue;
         }
-        const fresh = await extractSnapshotWithTrace(
-          controller,
-          trace,
-          'FIELD_VERIFICATION_SNAPSHOT',
-          'Refreshing the semantic DOM to verify the complete retained field value.',
-          { stepIndex: index },
-        );
-        let verified = isSuppliedFormFieldRetained(fresh, resolution.field);
-        let latestSnapshot = fresh;
-        trace.emit({ level: verified ? 'INFO' : 'WARN', phase: 'FIELD_VERIFICATION', event: verified ? 'VALUE_RETAINED' : 'VALUE_NOT_RETAINED', message: verified ? 'The page retained the complete field value.' : 'The page did not retain the complete field value.', snapshotId: fresh.snapshotId, targetId: resolution.targetId, targetLabel: resolution.field.field, details: { expectedLength: resolution.field.value.length, retainedLength: retainedValueLength(fresh, resolution.field) } });
+        let verified = false;
+        let latestSnapshot = currentSnapshot;
+        if (canTrustExecutionResult(proposal, resolution.field.value, execution.result)) {
+          verified = true;
+          trace.emit({
+            level: 'INFO',
+            phase: 'FIELD_VERIFICATION',
+            event: 'VALUE_RETAINED',
+            message: 'The page retained the complete field value.',
+            snapshotId: currentSnapshot.snapshotId,
+            targetId: resolution.targetId,
+            targetLabel: resolution.field.field,
+            details: { expectedLength: resolution.field.value.length, retainedLength: resolution.field.value.length },
+          });
+        } else {
+          const fresh = await extractSnapshotWithTrace(
+            controller,
+            trace,
+            'FIELD_VERIFICATION_SNAPSHOT',
+            'Refreshing the semantic DOM to verify the complete retained field value.',
+            { stepIndex: index },
+          );
+          verified = isSuppliedFormFieldRetained(fresh, resolution.field);
+          latestSnapshot = fresh;
+          trace.emit({ level: verified ? 'INFO' : 'WARN', phase: 'FIELD_VERIFICATION', event: verified ? 'VALUE_RETAINED' : 'VALUE_NOT_RETAINED', message: verified ? 'The page retained the complete field value.' : 'The page did not retain the complete field value.', snapshotId: fresh.snapshotId, targetId: resolution.targetId, targetLabel: resolution.field.field, details: { expectedLength: resolution.field.value.length, retainedLength: retainedValueLength(fresh, resolution.field) } });
+        }
         if (!verified && proposal.type === 'TYPE') {
           addEntry({ status: 'PROPOSED', action: `RETRYING ${resolution.field.field}`, capability: 'TYPE', note: 'The first write did not retain the complete value. A fresh DOM target will be resolved and retried once.' });
           trace.emit({ level: 'WARN', phase: 'FIELD_VERIFICATION', event: 'TYPE_RETRY_REQUESTED', message: 'The first write was not retained; resolving a fresh target for one retry.', targetId: resolution.targetId, targetLabel: resolution.field.field, details: { retry: true, expectedLength: resolution.field.value.length } });
-          await new Promise((resolve) => setTimeout(resolve, 50));
+          await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE_MS));
           const retrySnapshot = await extractSnapshotWithTrace(
             controller,
             trace,
@@ -582,7 +612,7 @@ export function useAgentActions() {
               onEvent: (event) => traceProposalExecution(trace, event, resolution.field.field),
             });
             if (retryExecution.allowed) {
-              await new Promise((resolve) => setTimeout(resolve, 50));
+              await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE_MS));
               const retryFresh = await extractSnapshotWithTrace(
                 controller,
                 trace,
