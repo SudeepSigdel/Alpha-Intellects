@@ -335,6 +335,17 @@ export function useAgentActions() {
     }
   }, [modelManager]);
 
+  const selectModel = useCallback(async (modelId: string) => {
+    const trace = createAgentTrace('model-switch');
+    trace.emit({ level: 'INFO', phase: 'RUN', event: 'MODEL_SWITCH_REQUESTED', message: `Switching local model to ${modelId}.`, details: { modelId } });
+    try {
+      await modelManager.selectModel(modelId);
+      trace.emit({ level: 'INFO', phase: 'COMPLETE', event: 'MODEL_SWITCH_COMPLETED', message: `Switched local model to ${modelId}.`, details: { modelId } });
+    } catch (error) {
+      trace.emit({ level: 'ERROR', phase: 'COMPLETE', event: 'MODEL_SWITCH_FAILED', message: 'Switching the local model failed.', reasonCode: 'MODEL_SWITCH_FAILED', error, details: { modelId } });
+    }
+  }, [modelManager]);
+
   const addEntry = useCallback((entry: Omit<ActionEntry, 'id' | 'time'>, prefix = 'A') => {
     setEntries((previous) => [{ id: `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`, time: currentTime(), ...entry }, ...previous]);
   }, []);
@@ -701,5 +712,8 @@ export function useAgentActions() {
 
   const clear = useCallback(() => { setEntries([]); setPrompt(null); setPromptDetails(null); setPlanSource(null); setFlow(IDLE_FLOW); }, []);
 
-  return { entries, prompt, promptDetails, planSource, flow, busy, modelState, setupModel, run, clear };
+  const modelOptions = modelManager.getModelOptions();
+  const selectedModelId = modelManager.getSelectedModelId();
+
+  return { entries, prompt, promptDetails, planSource, flow, busy, modelState, setupModel, selectModel, modelOptions, selectedModelId, run, clear };
 }

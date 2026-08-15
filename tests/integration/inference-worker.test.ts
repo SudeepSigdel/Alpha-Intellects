@@ -306,6 +306,7 @@ describe('Person 1 inference slice', () => {
       taskContext: undefined,
       prompt: 'FINAL TASK CONTEXT PROMPT',
       responseKind: 'task_intent',
+      modelId: undefined,
     });
   });
 
@@ -647,6 +648,41 @@ describe('Person 1 inference slice', () => {
     if (response.type !== INFERENCE_MESSAGE_TYPES.RESPONSE) throw new Error('Expected response.');
     expect(response.responseKind).toBe('generated_content');
     expect(response.generatedContent).toEqual({ text: 'You are warmly invited.' });
+  });
+
+  it('keeps a separate engine per model id and unloads on request', async () => {
+    enableWebGPU();
+
+    const engine0 = { chat: { completions: { create: vi.fn(async () => ({ choices: [{ message: { content: '{"type":"CLICK","targetId":"e2"}' } }] })) } }, interruptGenerate: vi.fn(), unload: vi.fn() };
+    const engine4 = { chat: { completions: { create: vi.fn(async () => ({ choices: [{ message: { content: '{"type":"CLICK","targetId":"e2"}' } }] })) } }, interruptGenerate: vi.fn(), unload: vi.fn() };
+
+    const fakeCreateEngine = vi.fn(async (modelId: string) => {
+      if (modelId === 'Qwen3-0.6B-q4f16_1-MLC') return engine0;
+      if (modelId === PERSON1_MODEL_ID) return engine4;
+      throw new Error(`Unexpected model id ${modelId}`);
+    });
+
+    const runtime = createInferenceWorkerRuntime({
+      createEngine: fakeCreateEngine as unknown as typeof CreateMLCEngine,
+    });
+
+    await runtime.handleRequest({ ...request, modelId: 'Qwen3-0.6B-q4f16_1-MLC' });
+    await runtime.handleRequest({ ...request, requestId: 'req-456', modelId: PERSON1_MODEL_ID });
+    await runtime.handleRequest({ ...request, requestId: 'req-789', modelId: 'Qwen3-0.6B-q4f16_1-MLC' });
+
+    expect(fakeCreateEngine).toHaveBeenCalledTimes(2);
+    expect(engine0.chat.completions.create).toHaveBeenCalledTimes(2);
+    expect(engine4.chat.completions.create).toHaveBeenCalledTimes(1);
+
+    await runtime.unloadModel('unload-1', 'Qwen3-0.6B-q4f16_1-MLC');
+    expect(engine0.unload).toHaveBeenCalledOnce();
+
+    // After unload, the engine must be recreated on the next request.
+    await runtime.handleRequest({ ...request, requestId: 'req-101', modelId: 'Qwen3-0.6B-q4f16_1-MLC' });
+    expect(fakeCreateEngine).toHaveBeenCalledTimes(3);
+
+    await runtime.dispose();
+    expect(engine4.unload).toHaveBeenCalledOnce();
   });
 
 });

@@ -14,10 +14,12 @@ export type ModelStatusRequestType = 'model/status-request';
 export type ModelStatusResponseType = 'model/status-response';
 export type ModelPrepareRequestType = 'model/prepare-request';
 export type ModelReadyType = 'model/ready';
+export type ModelUnloadType = 'model/unload';
 
 export interface ModelStatusRequestMessage {
   type: ModelStatusRequestType;
   requestId: string;
+  modelId: string;
 }
 
 export interface ModelStatusResponseMessage {
@@ -30,6 +32,7 @@ export interface ModelStatusResponseMessage {
 export interface ModelPrepareRequestMessage {
   type: ModelPrepareRequestType;
   requestId: string;
+  modelId: string;
 }
 
 export interface ModelReadyMessage {
@@ -37,6 +40,12 @@ export interface ModelReadyMessage {
   requestId: string;
   modelId: string;
   cached: true;
+}
+
+export interface ModelUnloadMessage {
+  type: ModelUnloadType;
+  requestId: string;
+  modelId: string;
 }
 
 export type InferenceResponseKind = 'action' | 'task_intent' | 'task_plan' | 'generated_content';
@@ -49,6 +58,7 @@ export interface InferenceRequestMessage {
   taskContext?: TaskContext;
   prompt?: string;
   responseKind?: InferenceResponseKind;
+  modelId?: string;
 }
 
 export interface InferenceProgressMessage {
@@ -110,7 +120,8 @@ export type InferenceWorkerMessage =
   | ModelStatusRequestMessage
   | ModelStatusResponseMessage
   | ModelPrepareRequestMessage
-  | ModelReadyMessage;
+  | ModelReadyMessage
+  | ModelUnloadMessage;
 
 export interface InferenceRequestInput {
   requestId: string;
@@ -119,6 +130,7 @@ export interface InferenceRequestInput {
   taskContext?: TaskContext;
   prompt?: string;
   responseKind?: InferenceResponseKind;
+  modelId?: string;
 }
 
 export interface InferenceResult {

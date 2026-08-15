@@ -1,7 +1,9 @@
 import type { InferenceProgressMessage, InferenceRequestInput } from '../contracts/message-schema';
 import type { PromptTaskIntent } from '../contracts/task-intent-schema';
 import type { BrowserTaskPlan, GeneratedFieldContent } from '../contracts/browser-task-plan-schema';
+import { PERSON1_MODEL_ID } from '../shared/constants';
 import { AEGIS_MODEL_VERSION, AEGIS_MODEL_VRAM_MB } from './webllm-app-config';
+import { getLocalModelInfo, LOCAL_MODELS, type LocalModelInfo } from './model-catalog';
 import WebLLMModel from './WebLLMModel';
 
 export type LocalModelStatus =
@@ -19,6 +21,7 @@ export interface LocalModelState {
   message: string;
   modelVersion: string;
   requiredVramMb: number;
+  modelId: string;
   error?: string;
 }
 
@@ -28,7 +31,6 @@ type ProgressListener = (message: InferenceProgressMessage) => void;
 function hasWebGPU(): boolean {
   return typeof navigator !== 'undefined' && navigator.gpu !== undefined;
 }
-
 
 function describeSetupError(error: unknown): string {
   if (error && typeof error === 'object') {
@@ -45,18 +47,44 @@ function setupRequestId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 100_000)}`;
 }
 
+const MODEL_PREFERENCES_KEY = 'localModelPreferences';
+
+async function readStoredModelId(): Promise<string> {
+  if (typeof chrome === 'undefined' || !chrome.storage?.local) return PERSON1_MODEL_ID;
+  const result = await chrome.storage.local.get(MODEL_PREFERENCES_KEY);
+  const value = result?.[MODEL_PREFERENCES_KEY];
+  if (value && typeof value === 'object' && typeof (value as { modelId?: unknown }).modelId === 'string') {
+    const modelId = (value as { modelId: string }).modelId;
+    try {
+      getLocalModelInfo(modelId);
+      return modelId;
+    } catch {
+      return PERSON1_MODEL_ID;
+    }
+  }
+  return PERSON1_MODEL_ID;
+}
+
+async function persistSelectedModelId(modelId: string): Promise<void> {
+  if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+  await chrome.storage.local.set({ [MODEL_PREFERENCES_KEY]: { modelId } });
+}
+
 export class LocalModelManager {
   private readonly listeners = new Set<Listener>();
   private readonly progressListeners = new Set<ProgressListener>();
   private readonly model: WebLLMModel;
   private initialized = false;
   private preparePromise: Promise<void> | null = null;
+  private preferenceLoaded = false;
+  private selectedModelId = PERSON1_MODEL_ID;
   private state: LocalModelState = {
     status: 'checking',
     progress: 0,
     message: 'Checking local model availability…',
     modelVersion: AEGIS_MODEL_VERSION,
     requiredVramMb: AEGIS_MODEL_VRAM_MB,
+    modelId: PERSON1_MODEL_ID,
   };
 
   constructor(model?: WebLLMModel) {
@@ -65,6 +93,14 @@ export class LocalModelManager {
 
   getState(): LocalModelState {
     return this.state;
+  }
+
+  getSelectedModelId(): string {
+    return this.selectedModelId;
+  }
+
+  getModelOptions(): readonly LocalModelInfo[] {
+    return LOCAL_MODELS;
   }
 
   subscribe(listener: Listener): () => void {
@@ -82,6 +118,24 @@ export class LocalModelManager {
     return () => this.progressListeners.delete(listener);
   }
 
+  async selectModel(modelId: string): Promise<void> {
+    if (modelId === this.selectedModelId) return;
+    this.selectedModelId = modelId;
+    const info = getLocalModelInfo(modelId);
+    this.initialized = false;
+    this.preparePromise = null;
+    this.update({
+      status: 'checking',
+      progress: 0,
+      message: 'Switching local model…',
+      modelVersion: info.label,
+      requiredVramMb: info.vramRequiredMb,
+      modelId,
+    });
+    await persistSelectedModelId(modelId);
+    this.preferenceLoaded = true;
+    await this.check();
+  }
 
   private async runPreparedStructured<T>(run: () => Promise<T>): Promise<T> {
     await this.prepare();
@@ -132,8 +186,24 @@ export class LocalModelManager {
     }
 
     try {
+      if (!this.preferenceLoaded) {
+        const stored = await readStoredModelId();
+        this.preferenceLoaded = true;
+        if (stored !== this.selectedModelId) {
+          this.selectedModelId = stored;
+          const info = getLocalModelInfo(stored);
+          this.initialized = false;
+          this.preparePromise = null;
+          this.update({
+            status: 'checking',
+            progress: 0,
+            message: 'Loading the stored local model preference…',
+            modelId: info.modelId,
+          });
+        }
+      }
       await this.ensureInitialized();
-      const cached = await this.model.isModelCached(setupRequestId('model-status'));
+      const cached = await this.model.isModelCached(setupRequestId('model-status'), this.selectedModelId);
       if (!cached) {
         return this.update({
           status: 'not-downloaded',
@@ -163,13 +233,17 @@ export class LocalModelManager {
 
     this.preparePromise = (async () => {
       try {
+        const info = getLocalModelInfo(this.selectedModelId);
         await this.ensureInitialized();
         this.update({
           status: 'downloading',
           progress: Math.max(this.state.progress, 0.01),
           message: 'Downloading and caching the local model…',
+          modelVersion: info.label,
+          requiredVramMb: info.vramRequiredMb,
+          modelId: info.modelId,
         });
-        await this.model.prepare(setupRequestId('model-prepare'));
+        await this.model.prepare(setupRequestId('model-prepare'), this.selectedModelId);
         this.update({
           status: 'ready',
           progress: 1,
@@ -185,6 +259,15 @@ export class LocalModelManager {
     })();
 
     return this.preparePromise;
+  }
+
+  async unloadSelectedModel(): Promise<void> {
+    if (!this.initialized) return;
+    try {
+      await this.model.unloadModel(setupRequestId('model-unload'), this.selectedModelId);
+    } finally {
+      this.initialized = false;
+    }
   }
 
   private async ensureInitialized(): Promise<void> {
@@ -206,7 +289,7 @@ export class LocalModelManager {
     });
   }
 
-  private update(next: Pick<LocalModelState, 'status' | 'progress' | 'message'> & { error?: string }): LocalModelState {
+  private update(next: Pick<LocalModelState, 'status' | 'progress' | 'message'> & Partial<Pick<LocalModelState, 'modelId' | 'modelVersion' | 'requiredVramMb'>> & { error?: string }): LocalModelState {
     this.state = {
       ...this.state,
       ...next,
@@ -230,7 +313,7 @@ export class LocalModelManager {
     if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
     await chrome.storage.local.set({
       modelInstallation: {
-        modelVersion: AEGIS_MODEL_VERSION,
+        modelVersion: this.selectedModelId,
         ready: true,
         verifiedAt: new Date().toISOString(),
       },
