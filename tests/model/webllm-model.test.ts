@@ -241,20 +241,26 @@ describe('WebLLMModel adapter', () => {
     expect(intent.fields).toEqual([{ field: 'Age', value: '22' }]);
   });
 
-  it('cancels and reports a bounded timeout instead of hanging indefinitely', async () => {
+  it('cancels and reports a bounded timeout without rebuilding the worker', async () => {
     vi.useFakeTimers();
     try {
       const requestSpy = vi.fn(async () => new Promise<InferenceResponseMessage>(() => undefined));
       const cancelInference = vi.fn();
+      const dispose = vi.fn();
       const host: OffscreenInferenceHost = {
         requestInference: requestSpy,
         cancelInference,
-        dispose: vi.fn(),
+        dispose,
         getWorker: () => ({} as Worker),
       };
-      const model = new WebLLMModel({}, { hostFactory: () => host, inferenceTimeoutMs: 1_000 });
+      const hostFactory = vi.fn(() => host);
+      const model = new WebLLMModel({}, { hostFactory, inferenceTimeoutMs: 1_000 });
       await model.initialize();
-      const pending = model.generate({ task: 'Click apply', snapshot }).catch((error: Error) => error);
+      const pending = model.generateTaskPlan({
+        requestId: 'plan-timeout',
+        goal: 'Write a complete message',
+        snapshot,
+      }).catch((error: Error) => error);
 
       await vi.advanceTimersByTimeAsync(1_001);
       const outcome = await pending;
@@ -262,6 +268,8 @@ describe('WebLLMModel adapter', () => {
       if (!(outcome instanceof Error)) throw new Error('Expected timeout error.');
       expect(outcome.message).toContain('timed out');
       expect(cancelInference).toHaveBeenCalledWith(expect.any(String), 'Inference timed out.');
+      expect(hostFactory).toHaveBeenCalledTimes(1);
+      expect(dispose).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

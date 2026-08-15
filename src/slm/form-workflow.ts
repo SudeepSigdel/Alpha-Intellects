@@ -27,7 +27,7 @@ function fieldKey(field: SuppliedFormField, index: number): string {
 }
 
 function descriptors(element: DOMElement): string[] {
-  return [element.label, element.ariaLabel, element.groupLabel, element.name, element.htmlId, element.title, element.placeholder, element.autocomplete, element.text]
+  return [element.label, element.ariaLabel, element.groupLabel, element.name, element.id, element.htmlId, element.title, element.placeholder, element.autocomplete, element.text]
     .map(normalize)
     .filter(Boolean);
 }
@@ -82,6 +82,7 @@ function scoreElement(element: DOMElement, requestedField: string): number {
     [element.ariaLabel, 115],
     [element.groupLabel, 112],
     [element.name, 110],
+    [element.id, 109],
     [element.htmlId, 108],
     [element.title, 106],
     [element.autocomplete, 105],

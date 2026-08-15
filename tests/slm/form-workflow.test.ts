@@ -52,6 +52,12 @@ describe('explicit form workflow', () => {
     });
   });
 
+  test('matches exact semantic ids as aliases for visible controls', () => {
+    expect(resolveSuppliedFormField(snapshot, { field: 'e4', value: 'Write details here' }, 0)).toMatchObject({
+      action: { type: 'TYPE', targetId: 'e4', value: 'Write details here' },
+    });
+  });
+
   test('supports explicit checkbox and radio choices', () => {
     expect(resolveSuppliedFormField(snapshot, { field: 'Accept the terms', value: 'true' }, 0)).toMatchObject({
       action: { type: 'CLICK', targetId: 'e6' },

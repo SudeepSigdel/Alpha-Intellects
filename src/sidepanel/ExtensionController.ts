@@ -103,7 +103,7 @@ export class ExtensionController {
         if (tab.status === 'complete' && typeof tab.url === 'string') {
           return this.success('NAVIGATE', { value: tab.url });
         }
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await new Promise((resolve) => setTimeout(resolve, 50));
       }
       return this.failure('NAVIGATE', 'Timed out waiting for the destination page to load');
     } catch (error) {

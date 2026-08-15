@@ -68,7 +68,8 @@ const SAFE_DETAIL_KEYS = new Set([
   'attempt', 'outcome', 'stepCount', 'fieldCount', 'commit', 'planSource', 'progress',
   'modelId', 'phase', 'expectedLength', 'retainedLength', 'generatedLength', 'retry',
   'allowed', 'status', 'elementCount', 'capabilityCount', 'completedFields', 'failedFields',
-  'blockerCount', 'maximumSteps', 'stepIndex', 'responseKind',
+  'blockerCount', 'maximumSteps', 'stepIndex', 'responseKind', 'promptLength', 'promptPreview',
+  'outputPreview',
 ]);
 
 function redactText(input: string): string {

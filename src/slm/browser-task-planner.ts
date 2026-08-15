@@ -84,13 +84,20 @@ function fieldCandidates(snapshot: DOMSnapshot): DOMElement[] {
   return snapshot.elements.filter((element) => ids.has(element.id));
 }
 
+function fieldIdentityMatches(element: DOMElement, requested: string): boolean {
+  const wanted = normalize(requested);
+  return [elementDescriptor(element), element.id, element.htmlId]
+    .filter(Boolean)
+    .some((value) => normalize(value as string) === wanted);
+}
+
 function resolveField(snapshot: DOMSnapshot, requested: string): DOMElement | null {
   const wanted = normalize(requested);
   const candidates = fieldCandidates(snapshot);
-  const exact = candidates.filter((element) => normalize(elementDescriptor(element)) === wanted);
+  const exact = candidates.filter((element) => fieldIdentityMatches(element, wanted));
   if (exact.length === 1) return exact[0];
   const partial = candidates.filter((element) => {
-    const candidate = normalize(elementDescriptor(element));
+    const candidate = normalize([elementDescriptor(element), element.id, element.htmlId].filter(Boolean).join(' '));
     return candidate.includes(wanted) || wanted.includes(candidate);
   });
   return partial.length === 1 ? partial[0] : null;
@@ -226,13 +233,16 @@ export function validateTaskPlanCompatibility(
 }
 
 function generatedFieldFromGoal(goal: string, snapshot: DOMSnapshot): DOMElement | null {
-  if (!/\b(?:write|create|generate|draft|compose|make|improve)\b/i.test(goal)) return null;
   const candidates = fieldCandidates(snapshot).filter((element) => {
     const label = normalize(elementDescriptor(element));
     return /\b(?:message|body|content|comment|note|description|summary|bio|answer|cover letter)\b/.test(label);
   });
   const explicitlyMentioned = candidates.filter((element) => normalize(goal).includes(normalize(elementDescriptor(element))));
   if (explicitlyMentioned.length === 1) return explicitlyMentioned[0];
+  if (!candidates.length) return null;
+  if (/\b(?:write|create|generate|draft|compose|make|improve|send|contact|reach out|reply|respond|tell|ask|inform|invite|message|email|note|letter|request)\b/i.test(goal)) {
+    return candidates.length === 1 ? candidates[0] : null;
+  }
   return candidates.length === 1 ? candidates[0] : null;
 }
 
@@ -326,6 +336,38 @@ function validateRecoveredPlan(
   return { ...result, valid: errors.length === 0, errors };
 }
 
+function mergeRecoverySteps(primary: readonly TaskPlanStep[], secondary: readonly TaskPlanStep[]): TaskPlanStep[] {
+  const merged: TaskPlanStep[] = [...primary];
+  const seen = new Set(merged.map((step) => normalize(step.targetField)));
+  for (const step of secondary) {
+    const target = normalize(step.targetField);
+    if (!target || seen.has(target)) continue;
+    merged.push(step);
+    seen.add(target);
+  }
+  return merged;
+}
+
+function createMergedRecoveryPlan(
+  goal: string,
+  snapshot: DOMSnapshot,
+  capabilities: PageCapabilities,
+  safePlans: readonly BrowserTaskPlan[],
+): BrowserTaskPlan {
+  const fallback = createDeterministicFallbackPlan(goal, snapshot, capabilities);
+  const safeSteps = mergeRecoverySteps(
+    fallback.steps,
+    safePlans.flatMap((plan) => plan.steps),
+  );
+  return {
+    ...fallback,
+    steps: safeSteps,
+    reason: safeSteps.length > fallback.steps.length
+      ? `${fallback.reason} Preserved safe steps from the incompatible SLM plan.`
+      : fallback.reason,
+  };
+}
+
 export function deterministicRecoveryIsExecutable(analysis: BrowserTaskAnalysis): boolean {
   if (analysis.source !== 'deterministic-fallback') return true;
   return analysis.attempts.some((attempt) => attempt.attempt === 'deterministic-recovery' && attempt.outcome === 'accepted');
@@ -383,11 +425,12 @@ export async function analyzeBrowserTask(
   const repairRequestId = requestId('task-plan-repair');
   const repairPrompt = buildBrowserTaskPlanPrompt({ ...base, requestId: repairRequestId }, capabilities, repair);
   let repairFailure: string;
+  let repairedValidation: PlanCompatibilityResult | undefined;
   emitTaskPlanAnalysisEvent(options, { stage: 'REPAIR_PLAN_REQUESTED', requestId: repairRequestId, pageMode: capabilities.mode });
   try {
     const repaired = await model.inferTaskPlan({ ...base, requestId: repairRequestId, prompt: repairPrompt });
     emitTaskPlanAnalysisEvent(options, { stage: 'REPAIR_PLAN_RECEIVED', requestId: repairRequestId, pageMode: repaired.pageMode, stepCount: repaired.steps.length, commit: repaired.commit });
-    const repairedValidation = validateTaskPlanCompatibility(goal, snapshot, capabilities, repaired);
+    repairedValidation = validateTaskPlanCompatibility(goal, snapshot, capabilities, repaired);
     attempts.push(planDiagnostic('slm-repair', repairedValidation.valid ? 'accepted' : 'rejected', repairedValidation.plan, repairedValidation.errors));
     if (repairedValidation.valid) {
       return { plan: repairedValidation.plan, capabilities, snapshot, source: 'slm-repair', rawPrompt, repairPrompt, summary: repaired.reason, attempts };
@@ -399,7 +442,7 @@ export async function analyzeBrowserTask(
     attempts.push(planDiagnostic('slm-repair', 'error', undefined, [repairFailure]));
   }
 
-  const fallback = createDeterministicFallbackPlan(goal, snapshot, capabilities);
+  const fallback = createMergedRecoveryPlan(goal, snapshot, capabilities, [validated.plan, ...(repairedValidation ? [repairedValidation.plan] : [])]);
   emitTaskPlanAnalysisEvent(options, { stage: 'RECOVERY_PLAN_CREATED', pageMode: fallback.pageMode, stepCount: fallback.steps.length, commit: fallback.commit });
   const fallbackValidation = validateRecoveredPlan(goal, snapshot, capabilities, fallback);
   emitTaskPlanAnalysisEvent(options, { stage: fallbackValidation.valid ? 'RECOVERY_PLAN_VALIDATED' : 'RECOVERY_PLAN_REJECTED', pageMode: fallbackValidation.plan.pageMode, stepCount: fallbackValidation.plan.steps.length, commit: fallbackValidation.plan.commit });
@@ -432,6 +475,51 @@ export interface GeneratedTextValidationContext {
 function looksLikeSubstantiveWritingTask(context: GeneratedTextValidationContext): boolean {
   const description = normalize([context.targetField, context.instruction].filter(Boolean).join(' '));
   return /\b(?:message|body|email|mail|letter|invitation|invite|request|proposal|workshop|application|cover letter|description|summary|professional|detailed)\b/.test(description);
+}
+
+function generatedContentStyleHint(context: GeneratedTextValidationContext): string {
+  const description = normalize([context.targetField, context.instruction].filter(Boolean).join(' '));
+  if (!looksLikeSubstantiveWritingTask(context)) return '';
+  if (/\b(?:short|brief|concise|succinct|one sentence|one-line|one line|quick reply|quick response|short note)\b/.test(description)) {
+    return 'The user asked for a concise reply. Write a short but complete response with at least one full sentence, and do not leave the text as a greeting or fragment.';
+  }
+  return 'For prose fields such as messages, email bodies, invitations, requests, proposals, letters, summaries, and descriptions, write a complete standalone draft. Prefer at least two full sentences, and do not stop at a greeting, fragment, or outline.';
+}
+
+function generatedContentRepairGuidance(error: string): string {
+  const normalizedError = normalize(error);
+  if (normalizedError.includes('too short')) {
+    return 'Expand the draft into a complete standalone response with at least two full sentences and enough detail to include the purpose and a clear next step. Do not return a fragment or greeting.';
+  }
+  if (normalizedError.includes('only a greeting')) {
+    return 'Write a full message, not just a greeting. Include the purpose and a complete closing.';
+  }
+  if (normalizedError.includes('unresolved placeholder')) {
+    return 'Replace every placeholder with natural final text. Do not leave any bracketed or templated values in the output.';
+  }
+  if (normalizedError.includes('prompt residue')) {
+    return 'Remove any instructions, field names, or schema residue. Output only the final field text.';
+  }
+  if (normalizedError.includes('serialized json')) {
+    return 'Return plain final text only. Do not wrap it in JSON or any other serialization.';
+  }
+  if (normalizedError.includes('empty')) {
+    return 'Return non-empty final field text only.';
+  }
+  return error;
+}
+
+function compactPreview(value: string, max = 120): string {
+  return value.replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function summarizeGeneratedContentPrompt(prompt: string): string {
+  const lines = prompt.split('\n').map((line) => line.trim());
+  const picked = lines.filter((line) => line.startsWith('Page or audience context:')
+    || line.startsWith('Target field:')
+    || line.startsWith('Writing task:')
+    || line.startsWith('Repair requirement:'));
+  return compactPreview(picked.length ? picked.join(' | ') : prompt, 180);
 }
 
 function containsUnresolvedPlaceholder(value: string): boolean {
@@ -482,6 +570,9 @@ export interface GeneratedContentEvent {
   stage: GeneratedContentEventStage;
   targetField: string;
   generatedLength?: number;
+  promptLength?: number;
+  promptPreview?: string;
+  outputPreview?: string;
   reason?: string;
 }
 
@@ -503,12 +594,28 @@ export async function generateTaskFieldContent(
   const target = resolveField(snapshot, step.targetField);
   const maxLength = target?.maxLength;
   const lengthRule = typeof maxLength === 'number' ? ` Keep the final text within ${maxLength} characters.` : '';
-  const prompt = buildGeneratedFieldContentPrompt({ targetField: step.targetField, instruction: `${step.instruction || goal}${lengthRule}`, pageTitle: snapshot.title });
-  const base: InferenceRequestInput = { requestId: requestId('field-content'), goal, snapshot, responseKind: 'generated_content', prompt };
-  emitGeneratedContentEvent(options, { stage: 'GENERATION_REQUESTED', targetField: step.targetField });
-  const first = await model.generateFieldContent(base);
-  emitGeneratedContentEvent(options, { stage: 'GENERATION_RECEIVED', targetField: step.targetField, generatedLength: first.text.length });
   const validationContext = { instruction: step.instruction || goal, targetField: step.targetField, maxLength };
+  const styleHint = generatedContentStyleHint(validationContext);
+  const prompt = buildGeneratedFieldContentPrompt({
+    targetField: step.targetField,
+    instruction: `${step.instruction || goal}${lengthRule}`,
+    pageTitle: snapshot.title,
+    styleHint,
+  });
+  const base: InferenceRequestInput = { requestId: requestId('field-content'), goal, snapshot, responseKind: 'generated_content', prompt };
+  emitGeneratedContentEvent(options, {
+    stage: 'GENERATION_REQUESTED',
+    targetField: step.targetField,
+    promptLength: prompt.length,
+    promptPreview: summarizeGeneratedContentPrompt(prompt),
+  });
+  const first = await model.generateFieldContent(base);
+  emitGeneratedContentEvent(options, {
+    stage: 'GENERATION_RECEIVED',
+    targetField: step.targetField,
+    generatedLength: first.text.length,
+    outputPreview: compactPreview(first.text, 80),
+  });
   const error = validateGeneratedText(first.text, validationContext);
   if (!error) {
     emitGeneratedContentEvent(options, { stage: 'CONTENT_VALIDATED', targetField: step.targetField, generatedLength: first.text.trim().length });
@@ -520,11 +627,23 @@ export async function generateTaskFieldContent(
     targetField: step.targetField,
     instruction: step.instruction || goal,
     pageTitle: snapshot.title,
-    repair: error,
+    styleHint,
+    repair: generatedContentRepairGuidance(error),
   });
-  emitGeneratedContentEvent(options, { stage: 'REPAIR_REQUESTED', targetField: step.targetField, reason: error });
+  emitGeneratedContentEvent(options, {
+    stage: 'REPAIR_REQUESTED',
+    targetField: step.targetField,
+    reason: error,
+    promptLength: repairPrompt.length,
+    promptPreview: summarizeGeneratedContentPrompt(repairPrompt),
+  });
   const repaired = await model.generateFieldContent({ ...base, requestId: requestId('field-content-repair'), prompt: repairPrompt });
-  emitGeneratedContentEvent(options, { stage: 'REPAIR_RECEIVED', targetField: step.targetField, generatedLength: repaired.text.length });
+  emitGeneratedContentEvent(options, {
+    stage: 'REPAIR_RECEIVED',
+    targetField: step.targetField,
+    generatedLength: repaired.text.length,
+    outputPreview: compactPreview(repaired.text, 80),
+  });
   const repairError = validateGeneratedText(repaired.text, validationContext);
   if (repairError) {
     emitGeneratedContentEvent(options, { stage: 'REPAIR_REJECTED', targetField: step.targetField, generatedLength: repaired.text.length, reason: repairError });

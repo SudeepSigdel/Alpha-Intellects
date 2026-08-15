@@ -2,9 +2,9 @@ import type { AppConfig, ModelRecord } from '@mlc-ai/web-llm';
 
 import { PERSON1_MODEL_ID } from '../shared/constants';
 
-export const AEGIS_MODEL_VERSION = 'qwen2.5-0.5b-q4f16_1-webllm-0.2.84-v1';
-export const AEGIS_MODEL_VRAM_MB = 944.62;
-export const AEGIS_MODEL_RUNTIME_FILE = 'Qwen2-0.5B-Instruct-q4f16_1-webgpu.wasm';
+export const AEGIS_MODEL_VERSION = 'qwen3-4b-q4f16_1-webllm-0.2.84-v1';
+export const AEGIS_MODEL_VRAM_MB = 4608;
+export const AEGIS_MODEL_RUNTIME_FILE = 'Qwen3-4B-q4f16_1-ctx4k_cs1k-webgpu.wasm';
 
 function getBundledModelRuntimeUrl(): string {
   const runtimeBaseUrl = typeof globalThis.location?.href === 'string'
@@ -15,7 +15,7 @@ function getBundledModelRuntimeUrl(): string {
 
 export function createAegisModelRecord(): ModelRecord {
   return {
-    model: 'https://huggingface.co/mlc-ai/Qwen2.5-0.5B-Instruct-q4f16_1-MLC',
+    model: 'https://huggingface.co/mlc-ai/Qwen3-4B-q4f16_1-MLC',
     model_id: PERSON1_MODEL_ID,
     // The executable WASM is reviewed and shipped inside the extension. Only
     // model weight data is downloaded on first setup.

@@ -9,6 +9,7 @@ import {
   createDeterministicFallbackPlan,
   generateTaskFieldContent,
   validateTaskPlanCompatibility,
+  type GeneratedContentEvent,
   type BrowserTaskModel,
 } from '../../src/slm/browser-task-planner';
 
@@ -126,6 +127,43 @@ describe('DOM-grounded SLM planning', () => {
     ]);
   });
 
+  it('recovers contact-style message work even without explicit write verbs', async () => {
+    const goalText = 'Send a note about the workshop invitation through the Message field. Do not submit the form.';
+    const emptyPlan: BrowserTaskPlan = {
+      pageMode: 'CONTACT_FORM', steps: [], commit: 'NONE', unresolved: [], reason: 'No work.',
+    };
+    const fake = model([emptyPlan, emptyPlan]);
+
+    const analysis = await analyzeBrowserTask(goalText, contactSnapshot, fake);
+    expect(analysis.source).toBe('deterministic-fallback');
+    expect(analysis.plan.steps).toEqual([
+      { operation: 'GENERATE_AND_TYPE', targetField: 'Message', instruction: goalText },
+    ]);
+    expect(deterministicRecoveryIsExecutable(analysis)).toBe(true);
+  });
+
+  it('salvages safe steps from an otherwise incompatible SLM plan that mentions Password', async () => {
+    const goalText = 'Fill out the contact form.';
+    const incompatiblePlan: BrowserTaskPlan = {
+      pageMode: 'CONTACT_FORM',
+      steps: [
+        { operation: 'TYPE_EXACT', targetField: 'Name', value: 'Ada Lovelace' },
+        { operation: 'TYPE_EXACT', targetField: 'Password', value: 'secret123' },
+        { operation: 'GENERATE_AND_TYPE', targetField: 'Message', instruction: 'Write a brief introduction.' },
+      ],
+      commit: 'SUBMIT',
+      unresolved: [],
+      reason: 'Submitted form.',
+    };
+    const fake = model([incompatiblePlan, incompatiblePlan]);
+
+    const analysis = await analyzeBrowserTask(goalText, contactSnapshot, fake);
+    expect(analysis.source).toBe('deterministic-fallback');
+    expect(analysis.plan.steps.map((step) => step.targetField)).toEqual(['Message', 'Name']);
+    expect(analysis.plan.steps.some((step) => step.targetField === 'Password')).toBe(false);
+    expect(deterministicRecoveryIsExecutable(analysis)).toBe(true);
+  });
+
   it('marks empty deterministic form recovery as non-executable', async () => {
     const emptySnapshot: DOMSnapshot = {
       snapshotId: 'empty', url: 'https://example.test/form', title: 'Form',
@@ -179,6 +217,26 @@ describe('DOM-grounded SLM planning', () => {
     ]);
   });
 
+  it('accepts exact semantic ids when the model references a visible field', () => {
+    const compatibility = validateTaskPlanCompatibility(
+      'Write a complete professional workshop request message in the Message field.',
+      contactSnapshot,
+      detectPageCapabilities(contactSnapshot),
+      {
+        pageMode: 'CONTACT_FORM',
+        steps: [{ operation: 'GENERATE_AND_TYPE', targetField: 'e3', instruction: 'Write a complete professional workshop request message.' }],
+        commit: 'NONE',
+        unresolved: [],
+        reason: 'Generate the message.',
+      },
+    );
+
+    expect(compatibility.valid).toBe(true);
+    expect(compatibility.plan.steps).toEqual([
+      { operation: 'GENERATE_AND_TYPE', targetField: 'Message', instruction: 'Write a complete professional workshop request message.' },
+    ]);
+  });
+
   it('fills Email only when the user explicitly names the Email field', () => {
     const explicit = createDeterministicFallbackPlan(
       'Put sender@example.com in the Email field and do not submit.',
@@ -220,6 +278,41 @@ describe('generated field content', () => {
     expect(text).not.toContain('[Name]');
     expect(fake.generateFieldContent).toHaveBeenCalledTimes(2);
     expect((fake.generateFieldContent as ReturnType<typeof vi.fn>).mock.calls[1]?.[0].prompt).toContain('unresolved placeholder');
+  });
+
+  it('turns a too-short draft into a concrete repair request for complete prose', async () => {
+    const fake = model([], [
+      { text: 'Hello, I wanted to follow up.' },
+      { text: 'Hello, I am following up to request your participation in our workshop for senior web developers. Your experience would be valuable, and we would appreciate your support and guidance.' },
+    ]);
+    const events: GeneratedContentEvent[] = [];
+    const text = await generateTaskFieldContent(
+      'Write a workshop request message for the senior web developer in the Message field.',
+      contactSnapshot,
+      { operation: 'GENERATE_AND_TYPE', targetField: 'Message', instruction: 'Write a complete professional workshop request message.' },
+      fake,
+      { onEvent: (event) => events.push(event) },
+    );
+
+    expect(text).toContain('request your participation');
+    expect(fake.generateFieldContent).toHaveBeenCalledTimes(2);
+    expect((fake.generateFieldContent as ReturnType<typeof vi.fn>).mock.calls[0]?.[0].prompt).toContain('Prefer at least two full sentences');
+    expect((fake.generateFieldContent as ReturnType<typeof vi.fn>).mock.calls[1]?.[0].prompt).toContain('at least two full sentences');
+    expect(events[0]).toMatchObject({
+      stage: 'GENERATION_REQUESTED',
+      targetField: 'Message',
+      promptPreview: expect.stringContaining('Target field: Message'),
+    });
+    expect(events[1]).toMatchObject({
+      stage: 'GENERATION_RECEIVED',
+      targetField: 'Message',
+      outputPreview: expect.stringContaining('Hello, I wanted to follow up.'),
+    });
+    expect(events[3]).toMatchObject({
+      stage: 'REPAIR_REQUESTED',
+      targetField: 'Message',
+      promptPreview: expect.stringContaining('Repair requirement:'),
+    });
   });
 
   it('fails without returning malformed content after one repair', async () => {

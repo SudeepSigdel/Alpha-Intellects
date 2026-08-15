@@ -141,14 +141,26 @@ function traceTaskPlanAnalysisEvent(trace: AgentTrace, event: TaskPlanAnalysisEv
 
 function traceGeneratedContentEvent(trace: AgentTrace, event: GeneratedContentEvent): void {
   const rejected = event.stage === 'CONTENT_REJECTED' || event.stage === 'REPAIR_REJECTED';
+  const promptText = event.promptPreview ?? undefined;
+  const outputText = event.outputPreview ?? undefined;
   trace.emit({
     level: rejected ? (event.stage === 'REPAIR_REJECTED' ? 'ERROR' : 'WARN') : 'INFO',
     phase: 'CONTENT_GENERATION',
     event: event.stage,
-    message: event.reason ?? `Generated-content stage ${event.stage.toLocaleLowerCase().replaceAll('_', ' ')}.`,
+    message: event.reason
+      ?? (event.stage === 'GENERATION_REQUESTED' ? 'Prepared a local SLM input prompt for content generation.'
+        : event.stage === 'GENERATION_RECEIVED' ? 'The local SLM returned candidate field content.'
+          : event.stage === 'REPAIR_REQUESTED' ? 'Prepared a focused repair prompt for content generation.'
+            : event.stage === 'REPAIR_RECEIVED' ? 'The local SLM returned repaired field content.'
+              : `Generated-content stage ${event.stage.toLocaleLowerCase().replaceAll('_', ' ')}.`),
     targetLabel: event.targetField,
     ...(event.stage === 'REPAIR_REJECTED' ? { reasonCode: 'GENERATED_CONTENT_INVALID' } : {}),
-    details: { generatedLength: event.generatedLength ?? 0 },
+    details: {
+      ...(typeof event.generatedLength === 'number' ? { generatedLength: event.generatedLength } : {}),
+      ...(typeof event.promptLength === 'number' ? { promptLength: event.promptLength } : {}),
+      ...(promptText ? { promptPreview: promptText } : {}),
+      ...(outputText ? { outputPreview: outputText } : {}),
+    },
   });
 }
 
@@ -355,7 +367,7 @@ export function useAgentActions() {
           return;
         }
       }
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
     setFlow({ stage: 'partial', label: 'General-page step limit reached', detail: 'The guarded planner stopped after eight actions. Completed actions were preserved.' });
     addEntry({ status: 'PARTIAL', action: 'MODEL STEP LIMIT REACHED', capability: 'CONTEXT', note: 'The guarded planner stopped after eight actions. Completed actions were preserved.' }, 'W');
@@ -509,22 +521,16 @@ export function useAgentActions() {
       }
 
       currentStage = 'FORM EXECUTION';
-      setFlow({ stage: 'executing', label: '6. Executing validated field steps', detail: 'Every field is resolved against a fresh snapshot, capability-checked, written, and then re-read for verification.' });
+      setFlow({ stage: 'executing', label: '6. Executing validated field steps', detail: 'Each field is resolved against the latest verified snapshot, capability-checked, written, and then re-read for verification.' });
       const completedKeys = new Set<string>();
       let completedFields = 0;
       let failedFields = 0;
-      for (let index = 0; index < workflowFields.length + 1; index += 1) {
-        const snapshot = await extractSnapshotWithTrace(
-          controller,
-          trace,
-          'FIELD_TARGET_SNAPSHOT',
-          'Refreshing the semantic DOM before resolving the next field.',
-          { stepIndex: index },
-        );
-        const resolution = resolveNextSuppliedFormField(snapshot, workflowFields, completedKeys);
+      let currentSnapshot = initialSnapshot;
+      for (const [index] of workflowFields.entries()) {
+        const resolution = resolveNextSuppliedFormField(currentSnapshot, workflowFields, completedKeys);
         if (!resolution) break;
         completedKeys.add(resolution.fieldKey);
-        trace.emit({ level: resolution.status === 'action' || resolution.status === 'satisfied' ? 'INFO' : 'WARN', phase: 'TARGET_RESOLUTION', event: `FIELD_${resolution.status.toUpperCase()}`, message: `Field resolution returned ${resolution.status}.`, snapshotId: snapshot.snapshotId, targetId: resolution.targetId, targetLabel: resolution.field.field, actionType: resolution.action?.type, details: { stepIndex: index, expectedLength: resolution.field.value.length } });
+        trace.emit({ level: resolution.status === 'action' || resolution.status === 'satisfied' ? 'INFO' : 'WARN', phase: 'TARGET_RESOLUTION', event: `FIELD_${resolution.status.toUpperCase()}`, message: `Field resolution returned ${resolution.status}.`, snapshotId: currentSnapshot.snapshotId, targetId: resolution.targetId, targetLabel: resolution.field.field, actionType: resolution.action?.type, details: { stepIndex: index, expectedLength: resolution.field.value.length } });
         if (resolution.status === 'satisfied') {
           completedFields += 1;
           addEntry({ status: 'APPROVED', action: `VERIFIED ${resolution.field.field}`, capability: 'CONTEXT', note: 'The requested field was already satisfied.' });
@@ -536,8 +542,8 @@ export function useAgentActions() {
           continue;
         }
 
-        const plan = createDeterministicExecutionPlan(normalizedGoal, snapshot);
-        const proposal = createActionProposal(resolution.action, plan.request.requestId, snapshot.snapshotId);
+        const plan = createDeterministicExecutionPlan(normalizedGoal, currentSnapshot);
+        const proposal = createActionProposal(resolution.action, plan.request.requestId, currentSnapshot.snapshotId);
         const execution = await executeProposalSafely(proposal, plan, controller, {
           onEvent: (event) => traceProposalExecution(trace, event, resolution.field.field),
         });
@@ -554,11 +560,12 @@ export function useAgentActions() {
           { stepIndex: index },
         );
         let verified = isSuppliedFormFieldRetained(fresh, resolution.field);
+        let latestSnapshot = fresh;
         trace.emit({ level: verified ? 'INFO' : 'WARN', phase: 'FIELD_VERIFICATION', event: verified ? 'VALUE_RETAINED' : 'VALUE_NOT_RETAINED', message: verified ? 'The page retained the complete field value.' : 'The page did not retain the complete field value.', snapshotId: fresh.snapshotId, targetId: resolution.targetId, targetLabel: resolution.field.field, details: { expectedLength: resolution.field.value.length, retainedLength: retainedValueLength(fresh, resolution.field) } });
         if (!verified && proposal.type === 'TYPE') {
           addEntry({ status: 'PROPOSED', action: `RETRYING ${resolution.field.field}`, capability: 'TYPE', note: 'The first write did not retain the complete value. A fresh DOM target will be resolved and retried once.' });
           trace.emit({ level: 'WARN', phase: 'FIELD_VERIFICATION', event: 'TYPE_RETRY_REQUESTED', message: 'The first write was not retained; resolving a fresh target for one retry.', targetId: resolution.targetId, targetLabel: resolution.field.field, details: { retry: true, expectedLength: resolution.field.value.length } });
-          await new Promise((resolve) => setTimeout(resolve, 150));
+          await new Promise((resolve) => setTimeout(resolve, 50));
           const retrySnapshot = await extractSnapshotWithTrace(
             controller,
             trace,
@@ -575,7 +582,7 @@ export function useAgentActions() {
               onEvent: (event) => traceProposalExecution(trace, event, resolution.field.field),
             });
             if (retryExecution.allowed) {
-              await new Promise((resolve) => setTimeout(resolve, 150));
+              await new Promise((resolve) => setTimeout(resolve, 50));
               const retryFresh = await extractSnapshotWithTrace(
                 controller,
                 trace,
@@ -583,11 +590,13 @@ export function useAgentActions() {
                 'Refreshing the semantic DOM to verify the retry result.',
                 { stepIndex: index, retry: true },
               );
+              latestSnapshot = retryFresh;
               verified = isSuppliedFormFieldRetained(retryFresh, resolution.field);
               trace.emit({ level: verified ? 'INFO' : 'WARN', phase: 'FIELD_VERIFICATION', event: verified ? 'RETRY_VALUE_RETAINED' : 'RETRY_VALUE_NOT_RETAINED', message: verified ? 'The retry retained the complete field value.' : 'The retry did not retain the complete field value.', snapshotId: retryFresh.snapshotId, targetId: retryResolution.targetId, targetLabel: resolution.field.field, details: { retry: true, expectedLength: resolution.field.value.length, retainedLength: retainedValueLength(retryFresh, resolution.field) } });
             }
           }
         }
+        currentSnapshot = latestSnapshot;
         if (!verified) {
           failedFields += 1;
           addEntry({ status: completedFields > 0 ? 'PARTIAL' : 'BLOCKED', action: `VERIFY ${resolution.field.field}`, capability: 'CONTEXT', note: 'The page retained only a partial/different value, or reverted the field after typing. The write was retried once and was not accepted.' }, 'W');

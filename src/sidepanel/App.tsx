@@ -56,7 +56,7 @@ function modelRecoveryHint(error?: string): string | null {
     return 'Enable Chrome hardware acceleration, restart Chrome, and confirm WebGPU is enabled on chrome://gpu.';
   }
   if (/out of memory|device lost|allocation|insufficient memory|oom/.test(normalized)) {
-    return 'Close GPU-heavy tabs, restart Chrome, and use the high-performance/discrete GPU if available. The model needs about 945 MB of GPU memory.';
+    return 'Close GPU-heavy tabs, restart Chrome, and use the high-performance/discrete GPU if available. The Qwen3-4B model needs about 4.5 GB of GPU memory.';
   }
   if (/fetch|network|http\s+\d|huggingface|failed to load resource/.test(normalized)) {
     return 'Check internet access to Hugging Face, temporarily disable network blockers/VPN rules, and retry the model download.';
@@ -103,7 +103,7 @@ function App() {
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-medium text-zinc-200">Local model setup</h2>
-              <p className="mt-1 text-xs text-zinc-500">Qwen2.5 0.5B · approximately {Math.round(modelState.requiredVramMb)} MB VRAM</p>
+              <p className="mt-1 text-xs text-zinc-500">Qwen3 4B · approximately {Math.round(modelState.requiredVramMb)} MB VRAM</p>
             </div>
             <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${
               modelReady

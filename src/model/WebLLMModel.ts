@@ -58,6 +58,11 @@ export class WebLLMModel implements Model {
     return String(error);
   }
 
+  private shouldRetryWithFreshWorker(error: unknown): boolean {
+    if (!(error instanceof ModelError)) return false;
+    return /Expected (?:task_intent|task_plan|generated_content) but received (?:action|a legacy action response)|legacy action response|does not match the requested structured-output contract/i.test(error.message);
+  }
+
   async initialize(): Promise<void> {
     if (this.initialized) return;
 
@@ -131,7 +136,7 @@ export class WebLLMModel implements Model {
     try {
       return await run(request.requestId);
     } catch (firstError) {
-      if (this.host) {
+      if (this.host && this.shouldRetryWithFreshWorker(firstError)) {
         this.host.dispose();
         this.host = this.createHost();
         try {
@@ -183,7 +188,7 @@ export class WebLLMModel implements Model {
       // An extension reload can leave an older module worker alive briefly. A
       // one-time fresh-worker retry upgrades the protocol without asking the
       // user to re-enter the task or silently falling back to an action schema.
-      if (this.host) {
+      if (this.host && this.shouldRetryWithFreshWorker(firstError)) {
         this.host.dispose();
         this.host = this.createHost();
         try {

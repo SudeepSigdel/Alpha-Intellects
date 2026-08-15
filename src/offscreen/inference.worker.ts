@@ -26,6 +26,7 @@ import {
   UnsupportedActionError,
   WebGPUUnavailableError,
 } from '../shared/errors';
+import { installWindowsWebGPUCompatibility } from './webgpu-compat';
 import {
   buildInferencePrompt,
   calculateTokensPerSecond,
@@ -156,6 +157,8 @@ async function getEngine(
   createEngine: typeof CreateMLCEngine,
   now: () => number,
 ): Promise<MLCEngine> {
+  installWindowsWebGPUCompatibility();
+
   if (!isWebGPUAvailable()) {
     throw new WebGPUUnavailableError('navigator.gpu was not found.');
   }

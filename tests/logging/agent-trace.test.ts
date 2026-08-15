@@ -27,7 +27,13 @@ describe('AgentTrace', () => {
     trace.emit({
       level: 'ERROR', phase: 'CONTENT_GENERATION', event: 'FAILED',
       message: 'Failed for person@example.com at https://example.com/path?token=secret',
-      details: { generatedLength: 20, rawPrompt: 'do not log me' } as Record<string, string | number>,
+      details: {
+        generatedLength: 20,
+        promptLength: 188,
+        promptPreview: 'Target field: Message | Writing task: send a note to person@example.com',
+        outputPreview: 'Hello person@example.com, thanks for your time.',
+        rawPrompt: 'do not log me',
+      } as Record<string, string | number>,
       error: new Error('password=hunter2 in /Users/example/private/project/file.ts'),
     });
     const serialized = JSON.stringify(vi.mocked(target.error).mock.calls[0]);
@@ -41,6 +47,9 @@ describe('AgentTrace', () => {
     expect(serialized).not.toContain('rawPrompt');
     expect(serialized).not.toContain('do not log me');
     expect(serialized).toContain('generatedLength');
+    expect(serialized).toContain('promptLength');
+    expect(serialized).toContain('promptPreview');
+    expect(serialized).toContain('outputPreview');
   });
 
   it('serializes nested causes without throwing or retaining secrets', () => {

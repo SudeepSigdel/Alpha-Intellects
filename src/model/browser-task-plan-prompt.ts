@@ -38,7 +38,7 @@ export function buildBrowserTaskPlanPrompt(request: InferenceRequestInput, capab
     '- Use TYPE_EXACT only when the final value itself is supplied by the user.',
     '- Use GENERATE_AND_TYPE when the user asks to write, create, draft, make, improve, or generate text for a field.',
     '- For GENERATE_AND_TYPE, instruction contains the writing request, not the final generated text.',
-    '- targetField must be one exact visible field label. Never invent a field.',
+    '- targetField must be one exact visible field label or the exact id shown in the capability list. Prefer the visible label when available. Never invent a field.',
     '- Include every requested operation that can be performed on a visible field.',
     '- Never return steps=[] when the instruction asks to fill, type, select, check, write, create, draft, improve, or generate content for a visible field.',
     '- Missing unrelated fields belong in unresolved and must not remove valid requested steps.',
@@ -59,6 +59,7 @@ export function buildGeneratedFieldContentPrompt(input: {
   targetField: string;
   instruction: string;
   pageTitle: string;
+  styleHint?: string;
   repair?: string;
 }): string {
   return [
@@ -71,6 +72,7 @@ export function buildGeneratedFieldContentPrompt(input: {
     'When a person name is unknown, use a neutral greeting such as Hello or Greetings, or omit the greeting.',
     'For a request, invitation, proposal, workshop message, letter, or email body, include the purpose and a clear complete request in the final text.',
     'Default tone: professional, respectful, concise, and informative.',
+    input.styleHint ? `Style guidance: ${input.styleHint}` : '',
     `Page or audience context: ${input.pageTitle}`,
     `Target field: ${input.targetField}`,
     `Writing task: ${input.instruction}`,

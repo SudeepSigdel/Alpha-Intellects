@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { LocalTransformersModel, ModelError, MockModel, validateModelRequest } from '../src/model';
+import { resolveTransformersModelSource } from '../src/model/LocalTransformersModel';
 import type { DOMSnapshot } from '../src/contracts/dom-schema';
 
 const requestSnapshot: DOMSnapshot = {
@@ -124,6 +125,15 @@ test('local transformers remains compatible when a request carries a snapshot', 
 
   expect(response.text).toBe('generated text');
   await model.dispose();
+});
+
+test('the bundled WebLLM model id maps to the Transformers base model for local shell inference', () => {
+  expect(resolveTransformersModelSource({ modelId: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC' })).toBe(
+    'onnx-community/Qwen2.5-0.5B-Instruct',
+  );
+  expect(resolveTransformersModelSource({ modelId: 'mlc-ai/Qwen2.5-0.5B-Instruct-q4f16_1-MLC' })).toBe(
+    'onnx-community/Qwen2.5-0.5B-Instruct',
+  );
 });
 
 test('mock model remains compatible when a request carries a snapshot', async () => {
