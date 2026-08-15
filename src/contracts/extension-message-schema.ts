@@ -25,6 +25,21 @@ export type ExecuteScriptOperation =
       targetValue: string;
       mode: 'CLICK' | 'TYPE' | 'SELECT';
       payload: string | null;
+    }
+  | {
+      op: 'CLICK_COMPOSE_SEND';
+    }
+  | {
+      op: 'RUN_FORM_SUBMIT';
+      attributeName: string;
+      targetValue: string;
+    }
+  | {
+      op: 'RUN_EMAIL_COMPOSE';
+      recipients: string;
+      subject: string;
+      message: string;
+      send: boolean;
     };
 
 export interface ExecuteScriptRequest {

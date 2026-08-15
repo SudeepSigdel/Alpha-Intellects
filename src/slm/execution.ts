@@ -17,12 +17,14 @@ export interface ProposalExecutionResult {
 function toSecurityTarget(element: DOMElement): SecurityTarget {
   let kind: SecurityTarget['kind'] = 'other';
 
-  if (element.tag === 'textarea') {
+  if (element.tag === 'textarea' || element.type === 'contenteditable' || (element.role === 'textbox' && element.tag !== 'input')) {
     kind = 'textarea';
-  } else if (element.tag === 'select') {
+  } else if (element.tag === 'select' || element.role === 'listbox' || (element.role === 'combobox' && element.tag !== 'input')) {
     kind = 'select';
-  } else if (element.tag === 'button') {
+  } else if (element.tag === 'button' || element.role === 'button') {
     kind = 'button';
+  } else if (element.role === 'radio' || element.role === 'checkbox') {
+    kind = 'other';
   } else if (element.tag === 'a') {
     kind = 'link';
   } else if (element.tag === 'input') {
@@ -43,10 +45,15 @@ export function buildAuthorizationTargets(snapshot: DOMSnapshot): readonly Secur
   return snapshot.elements.map(toSecurityTarget);
 }
 
+export interface ProposalExecutionOptions {
+  confirmFormSubmission?: boolean;
+}
+
 export async function executeProposalSafely(
   proposal: ActionProposal,
   plan: ReadyPlanningResult,
   controller: ExtensionController = new ExtensionController(),
+  options: ProposalExecutionOptions = {},
 ): Promise<ProposalExecutionResult> {
   if (proposal.type === 'CLICK') {
     const target = plan.request.snapshot.elements.find((element) => element.id === proposal.targetId);
@@ -78,7 +85,9 @@ export async function executeProposalSafely(
   let result: BrowserActionResult;
   switch (decision.action.type) {
     case 'CLICK':
-      result = await controller.click(decision.action.targetId);
+      result = options.confirmFormSubmission
+        ? await controller.submitForm(decision.action.targetId)
+        : await controller.click(decision.action.targetId);
       break;
     case 'TYPE':
       result = await controller.type(decision.action.targetId, decision.action.value);
@@ -90,7 +99,7 @@ export async function executeProposalSafely(
       result = await controller.scroll(decision.action.value);
       break;
     case 'NAVIGATE':
-      result = await controller.navigate(decision.action.url);
+      result = await controller.navigateAndWait(decision.action.url);
       break;
   }
 

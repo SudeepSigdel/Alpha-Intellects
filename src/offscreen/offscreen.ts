@@ -96,6 +96,18 @@ export function createOffscreenInferenceHost(
       return;
     }
 
+    const rawResponse: unknown = event.data;
+    if (isObject(rawResponse) && rawResponse.type === INFERENCE_MESSAGE_TYPES.RESPONSE && typeof rawResponse.requestId === 'string') {
+      const pending = pendingRequests.get(rawResponse.requestId);
+      if (pending) {
+        pending.reject(new WorkerFailureError(
+          'Inference worker returned a response that does not match the requested structured-output contract.',
+        ));
+        pendingRequests.delete(rawResponse.requestId);
+      }
+      return;
+    }
+
     if (isInferenceErrorMessage(message)) {
       const pending = pendingRequests.get(message.requestId);
       if (pending) {

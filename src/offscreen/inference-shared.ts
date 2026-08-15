@@ -17,13 +17,20 @@ import { DEFAULT_INFERENCE_MAX_TOKENS, INFERENCE_MESSAGE_TYPES, PERSON1_MODEL_ID
 import { serializeError } from '../shared/errors';
 import { createActionProposal, parseModelAction } from '../model/action-contract';
 import { buildInferencePrompt as buildActionPrompt } from '../model/action-prompt';
+import { buildTaskIntentPrompt } from '../model/task-intent-prompt';
+import { parsePromptTaskIntent } from '../contracts/task-intent-schema';
+import type { PromptTaskIntent } from '../contracts/task-intent-schema';
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function buildInferencePrompt(request: InferenceRequestInput): string {
-  return buildActionPrompt(request);
+  return request.responseKind === 'task_intent' ? buildTaskIntentPrompt(request) : buildActionPrompt(request);
+}
+
+export function parseProposedTaskIntent(rawModelOutput: string): PromptTaskIntent {
+  return parsePromptTaskIntent(rawModelOutput);
 }
 
 export function parseProposedAction(rawModelOutput: string): ModelAction {
@@ -75,20 +82,31 @@ export function createInferenceRequestMessage(input: InferenceRequestInput): Inf
     snapshot: input.snapshot,
     taskContext: input.taskContext,
     prompt: input.prompt,
+    responseKind: input.responseKind,
   };
 }
 
 export function createInferenceResponseMessage(
   requestId: string,
-  modelAction: ModelAction,
+  result: ModelAction | PromptTaskIntent,
   metrics: InferenceMetrics,
+  responseKind: InferenceRequestInput['responseKind'] = 'action',
 ): InferenceResponseMessage {
-  return {
-    type: INFERENCE_MESSAGE_TYPES.RESPONSE,
-    requestId,
-    modelAction,
-    metrics,
-  };
+  return responseKind === 'task_intent'
+    ? {
+        type: INFERENCE_MESSAGE_TYPES.RESPONSE,
+        requestId,
+        responseKind,
+        taskIntent: result as PromptTaskIntent,
+        metrics,
+      }
+    : {
+        type: INFERENCE_MESSAGE_TYPES.RESPONSE,
+        requestId,
+        responseKind: 'action',
+        modelAction: result as ModelAction,
+        metrics,
+      };
 }
 
 export function createInferenceProgressMessage(
@@ -134,7 +152,8 @@ export function isInferenceRequestMessage(message: unknown): message is Inferenc
     typeof message.requestId === 'string' &&
     typeof message.goal === 'string' &&
     isObject(message.snapshot) &&
-    (message.prompt === undefined || (typeof message.prompt === 'string' && message.prompt.trim().length > 0))
+    (message.prompt === undefined || (typeof message.prompt === 'string' && message.prompt.trim().length > 0)) &&
+    (message.responseKind === undefined || message.responseKind === 'action' || message.responseKind === 'task_intent')
   );
 }
 
@@ -151,7 +170,16 @@ export function isInferenceErrorMessage(message: unknown): message is InferenceE
 }
 
 export function isInferenceResponseMessage(message: unknown): message is InferenceResponseMessage {
-  return isObject(message) && message.type === INFERENCE_MESSAGE_TYPES.RESPONSE;
+  if (!isObject(message) || message.type !== INFERENCE_MESSAGE_TYPES.RESPONSE || typeof message.requestId !== 'string') {
+    return false;
+  }
+  if (message.responseKind === 'task_intent') {
+    return isObject(message.taskIntent);
+  }
+  if (message.responseKind === 'action' || message.responseKind === undefined) {
+    return isObject(message.modelAction);
+  }
+  return false;
 }
 
 export function isInferenceProgressMessage(message: unknown): message is InferenceProgressMessage {

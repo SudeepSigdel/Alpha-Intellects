@@ -109,6 +109,127 @@ describe('WebLLMModel adapter', () => {
     await model.dispose();
   });
 
+  it('requests and returns structured task context for prompt-only workflows', async () => {
+    const requestSpy = vi.fn(async (request: InferenceRequestInput) => ({
+      type: 'inference/response',
+      requestId: request.requestId,
+      responseKind: 'task_intent',
+      taskIntent: {
+        kind: 'EMAIL',
+        recipients: 'person@example.com',
+        subject: 'Hello',
+        message: 'Generated message',
+        fields: [],
+        submit: true,
+        reason: 'Explicit email request.',
+      },
+      metrics: { modelId: 'person1', inferenceMs: 5 },
+    } as InferenceResponseMessage));
+    const host: OffscreenInferenceHost = {
+      requestInference: requestSpy,
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+    const model = new WebLLMModel({}, { hostFactory: () => host });
+    await model.initialize();
+
+    const intent = await model.generateTaskIntent({
+      requestId: 'task-context-1',
+      goal: 'Send an email to person@example.com',
+      snapshot,
+      prompt: 'FINAL TASK PROMPT',
+      responseKind: 'task_intent',
+    });
+
+    expect(requestSpy).toHaveBeenCalledWith(expect.objectContaining({
+      responseKind: 'task_intent',
+      prompt: 'FINAL TASK PROMPT',
+    }));
+    expect(intent).toMatchObject({ kind: 'EMAIL', recipients: 'person@example.com', submit: true });
+  });
+
+  it('recreates the worker once when a legacy action response is returned for task context', async () => {
+    const firstHost: OffscreenInferenceHost = {
+      requestInference: vi.fn(async () => ({
+        type: 'inference/response',
+        requestId: 'task-context-legacy',
+        responseKind: 'action',
+        modelAction: { type: 'CLICK', targetId: 'e2' },
+        metrics: { modelId: 'person1' },
+      } as InferenceResponseMessage)),
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+    const secondHost: OffscreenInferenceHost = {
+      requestInference: vi.fn(async (request: InferenceRequestInput) => ({
+        type: 'inference/response',
+        requestId: request.requestId,
+        responseKind: 'task_intent',
+        taskIntent: {
+          kind: 'FORM',
+          recipients: '',
+          subject: '',
+          message: '',
+          fields: [{ field: 'Age', value: '22' }],
+          submit: false,
+          reason: 'Mapped the supplied age.',
+        },
+        metrics: { modelId: 'person1' },
+      } as InferenceResponseMessage)),
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+    const hostFactory = vi.fn()
+      .mockReturnValueOnce(firstHost)
+      .mockReturnValueOnce(secondHost);
+    const model = new WebLLMModel({}, { hostFactory });
+    await model.initialize();
+
+    const intent = await model.generateTaskIntent({
+      requestId: 'task-context-legacy',
+      goal: 'Fill age with 22',
+      snapshot,
+      responseKind: 'task_intent',
+    });
+
+    expect(firstHost.dispose).toHaveBeenCalledTimes(1);
+    expect(hostFactory).toHaveBeenCalledTimes(2);
+    expect(secondHost.requestInference).toHaveBeenCalledWith(expect.objectContaining({
+      requestId: 'task-context-legacy-protocol-retry',
+      responseKind: 'task_intent',
+    }));
+    expect(intent.fields).toEqual([{ field: 'Age', value: '22' }]);
+  });
+
+  it('cancels and reports a bounded timeout instead of hanging indefinitely', async () => {
+    vi.useFakeTimers();
+    try {
+      const requestSpy = vi.fn(async () => new Promise<InferenceResponseMessage>(() => undefined));
+      const cancelInference = vi.fn();
+      const host: OffscreenInferenceHost = {
+        requestInference: requestSpy,
+        cancelInference,
+        dispose: vi.fn(),
+        getWorker: () => ({} as Worker),
+      };
+      const model = new WebLLMModel({}, { hostFactory: () => host, inferenceTimeoutMs: 1_000 });
+      await model.initialize();
+      const pending = model.generate({ task: 'Click apply', snapshot }).catch((error: Error) => error);
+
+      await vi.advanceTimersByTimeAsync(1_001);
+      const outcome = await pending;
+      expect(outcome).toBeInstanceOf(ModelError);
+      if (!(outcome instanceof Error)) throw new Error('Expected timeout error.');
+      expect(outcome.message).toContain('timed out');
+      expect(cancelInference).toHaveBeenCalledWith(expect.any(String), 'Inference timed out.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('inference failure maps to ModelError and no fallback', async () => {
     const requestSpy = vi.fn().mockRejectedValue(new Error('worker failed'));
 

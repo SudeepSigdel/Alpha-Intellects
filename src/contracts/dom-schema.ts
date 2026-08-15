@@ -15,6 +15,9 @@ export interface DOMElement {
   ariaLabel?: string;
   type?: string;
   name?: string;
+  htmlId?: string;
+  title?: string;
+  groupLabel?: string;
   hasValue?: boolean;
   autocomplete?: string;
   min?: string;

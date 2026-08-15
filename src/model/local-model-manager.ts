@@ -1,4 +1,5 @@
-import type { InferenceProgressMessage } from '../contracts/message-schema';
+import type { InferenceProgressMessage, InferenceRequestInput } from '../contracts/message-schema';
+import type { PromptTaskIntent } from '../contracts/task-intent-schema';
 import { AEGIS_MODEL_VERSION, AEGIS_MODEL_VRAM_MB } from './webllm-app-config';
 import WebLLMModel from './WebLLMModel';
 
@@ -71,6 +72,23 @@ export class LocalModelManager {
 
   getModel(): WebLLMModel {
     return this.model;
+  }
+
+  async inferTaskIntent(request: InferenceRequestInput): Promise<PromptTaskIntent> {
+    await this.prepare();
+    try {
+      return await this.model.generateTaskIntent(request);
+    } catch (error) {
+      // Inference failure must never leave the setup card stuck on a transient
+      // INITIALIZING progress event. The cached model remains available for a
+      // later action request or explicit retry.
+      this.update({
+        status: 'ready',
+        progress: 1,
+        message: 'Local model is ready. The previous task analysis failed without changing the installation.',
+      });
+      throw error;
+    }
   }
 
   async check(): Promise<LocalModelState> {

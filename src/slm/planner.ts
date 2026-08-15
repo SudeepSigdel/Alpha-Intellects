@@ -46,7 +46,7 @@ export interface PlannerOptions {
 const DEFAULT_TASK_CONTEXT: TaskContext = {
   task_type: 'browser_action_proposal',
   allowed_capabilities: ['CLICK', 'TYPE', 'SELECT', 'SCROLL', 'NAVIGATE'],
-  denied_capabilities: ['UPLOAD', 'PAYMENT', 'SEND_EMAIL', 'FILE_READ'],
+  denied_capabilities: ['UPLOAD', 'PAYMENT', 'FILE_READ'],
 };
 
 function createRequestId(): string {

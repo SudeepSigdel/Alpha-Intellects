@@ -48,6 +48,9 @@ function formatElement(element: DOMElement): string[] {
   pushField(parts, 'ariaLabel', element.ariaLabel);
   pushField(parts, 'type', element.type);
   pushField(parts, 'name', element.name);
+  pushField(parts, 'htmlId', element.htmlId);
+  pushField(parts, 'title', element.title);
+  pushField(parts, 'groupLabel', element.groupLabel);
   pushField(parts, 'autocomplete', element.autocomplete);
   pushField(parts, 'min', element.min);
   pushField(parts, 'max', element.max);

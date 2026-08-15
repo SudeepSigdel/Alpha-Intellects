@@ -15,7 +15,7 @@ export type ActionEntry = {
 
 const ALLOWED_CAPABILITIES: Capability[] = ['CLICK', 'TYPE', 'SELECT', 'SCROLL', 'NAVIGATE'];
 
-const RESTRICTED_CAPABILITIES: Capability[] = ['UPLOAD', 'PAYMENT', 'SEND_EMAIL', 'FILE_READ'];
+const RESTRICTED_CAPABILITIES: Capability[] = ['UPLOAD', 'PAYMENT', 'FILE_READ'];
 
 import { useState } from 'react';
 
@@ -47,9 +47,11 @@ function StatusDot({ color }: { color: string }) {
 
 function App() {
   const [goal, setGoal] = useState('');
+  const [url, setUrl] = useState('');
   const { entries, prompt, busy, modelState, setupModel, run, clear } = useAgentActions();
   const modelBusy = modelState.status === 'checking' || modelState.status === 'downloading' || modelState.status === 'initializing';
   const modelReady = modelState.status === 'ready';
+  const canRun = !busy && goal.trim().length > 0;
 
   return (
     <div className="flex min-h-full flex-col bg-zinc-950 text-zinc-100">
@@ -106,25 +108,39 @@ function App() {
         </section>
 
         <section className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
-          <label htmlFor="goal" className="text-sm font-medium text-zinc-200">
-            Task goal
+          <label htmlFor="website-url" className="text-sm font-medium text-zinc-200">
+            Website URL <span className="font-normal text-zinc-500">(optional; it can also be included in the prompt)</span>
           </label>
           <input
-            id="goal"
-            type="text"
-            placeholder="What should I do?"
-            value={goal}
-            onChange={(event) => setGoal(event.target.value)}
+            id="website-url"
+            type="url"
+            placeholder="https://example.com/form"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
             className="mt-2 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40"
           />
-          <p className="mt-2 text-xs text-zinc-500">Try: search Codefest Nepal on Bing</p>
+
+          <label htmlFor="goal" className="mt-3 block text-sm font-medium text-zinc-200">
+            Task prompt <span className="font-normal text-zinc-500">(describe the complete task in one instruction)</span>
+          </label>
+          <textarea
+            id="goal"
+            placeholder="Example: Send a short project update email to person@example.com saying the release is ready."
+            value={goal}
+            onChange={(event) => setGoal(event.target.value)}
+            className="mt-2 min-h-24 w-full resize-y rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm leading-5 text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40"
+          />
+          <p className="mt-2 text-xs text-zinc-500">
+            The local SLM analyzes this instruction, reads the current page, creates structured email/form context, and runs the guarded workflow. Include exact personal values, or explicitly ask for sample/generated data. Passwords, payment data, OTPs, secrets, and file uploads are never generated.
+          </p>
+
           <button
             type="button"
-            onClick={() => void run(goal)}
-            disabled={busy || !modelReady}
+            onClick={() => void run({ goal, url })}
+            disabled={!canRun}
             className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-emerald-400 px-3 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/40 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
           >
-            {busy ? 'Running…' : modelReady ? 'Run' : 'Set up model first'}
+            {busy ? 'Analyzing and running…' : 'Analyze prompt and run'}
           </button>
         </section>
 

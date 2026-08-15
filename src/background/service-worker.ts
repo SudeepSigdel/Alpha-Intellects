@@ -6,6 +6,7 @@ import {
   type HealthCheckRequest,
   type BackgroundHealthCheckResponse,
 } from '../contracts/extension-message-schema';
+import { clickComposeSendInPage, runEmailComposeInPage, runFormSubmitInPage, runTargetActionInPage } from '../content/page-action';
 
 const CONTENT_SCRIPT_FILE = 'content-script.js';
 
@@ -145,6 +146,40 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
         return;
       }
 
+      if (operation.op === 'RUN_EMAIL_COMPOSE') {
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: runEmailComposeInPage,
+          args: [{
+            recipients: operation.recipients,
+            subject: operation.subject,
+            message: operation.message,
+            send: operation.send,
+          }],
+        });
+        sendResponse({ ok: true, result: result ?? { ok: false, reason: 'missing-result' } });
+        return;
+      }
+
+      if (operation.op === 'RUN_FORM_SUBMIT') {
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: runFormSubmitInPage,
+          args: [operation.attributeName, operation.targetValue],
+        });
+        sendResponse({ ok: true, result: result ?? { ok: false, reason: 'missing-result' } });
+        return;
+      }
+
+      if (operation.op === 'CLICK_COMPOSE_SEND') {
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: clickComposeSendInPage,
+        });
+        sendResponse({ ok: true, result: result ?? { ok: false, reason: 'missing-result' } });
+        return;
+      }
+
       if (operation.op === 'HAS_TARGET') {
         const [{ result }] = await chrome.scripting.executeScript({
           target: { tabId },
@@ -160,73 +195,7 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
 
       const [{ result }] = await chrome.scripting.executeScript({
         target: { tabId },
-        func: (attributeName, targetValue, mode, payload) => {
-          const selector = `[${attributeName}="${targetValue}"]`;
-          const element = document.querySelector(selector);
-          if (!element) {
-            return { ok: false, reason: 'missing-target' };
-          }
-
-          if (mode === 'CLICK') {
-            (element as HTMLElement).click();
-            return { ok: true };
-          }
-
-          if (mode === 'TYPE') {
-            if (!(element instanceof HTMLInputElement) && !(element instanceof HTMLTextAreaElement)) {
-              return { ok: false, reason: 'not-text-input' };
-            }
-
-            if (element.disabled || element.readOnly || element.type === 'password' || element.type === 'file') {
-              return { ok: false, reason: 'not-editable' };
-            }
-
-            const nextValue = payload ?? '';
-            const previousValue = element.value;
-            const prototype = element instanceof HTMLInputElement
-              ? HTMLInputElement.prototype
-              : HTMLTextAreaElement.prototype;
-            const valueSetter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
-
-            element.focus();
-            if (valueSetter) valueSetter.call(element, nextValue);
-            else element.value = nextValue;
-
-            // React-controlled fields may track the last assigned value. Resetting
-            // the tracker makes the bubbled input event observable to React while
-            // remaining harmless on ordinary DOM inputs.
-            const trackedElement = element as typeof element & {
-              _valueTracker?: { setValue: (value: string) => void };
-            };
-            trackedElement._valueTracker?.setValue(previousValue);
-
-            element.dispatchEvent(new InputEvent('input', {
-              bubbles: true,
-              composed: true,
-              inputType: 'insertText',
-              data: nextValue,
-            }));
-            element.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
-            element.blur();
-            return { ok: element.value === nextValue, value: element.value };
-          }
-
-          if (!(element instanceof HTMLSelectElement)) {
-            return { ok: false, reason: 'not-select' };
-          }
-
-          const byValue = Array.from(element.options).find((option) => option.value === payload);
-          const byLabel = Array.from(element.options).find((option) => option.label === payload);
-          const selected = byValue ?? byLabel;
-          if (!selected) {
-            return { ok: false, reason: 'option-not-found' };
-          }
-
-          element.value = selected.value;
-          element.dispatchEvent(new Event('input', { bubbles: true }));
-          element.dispatchEvent(new Event('change', { bubbles: true }));
-          return { ok: true };
-        },
+        func: runTargetActionInPage,
         args: [
           operation.attributeName,
           escapeAttributeValue(operation.targetValue),

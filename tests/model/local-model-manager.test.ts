@@ -8,6 +8,9 @@ function createModelMock(cached: boolean) {
     initialize: vi.fn().mockResolvedValue(undefined),
     isModelCached: vi.fn().mockResolvedValue(cached),
     prepare: vi.fn().mockResolvedValue(undefined),
+    generateTaskIntent: vi.fn().mockResolvedValue({
+      kind: 'ACTION', recipients: '', subject: '', message: '', fields: [], submit: false, reason: 'Action task.',
+    }),
   } as unknown as WebLLMModel;
 }
 
@@ -69,4 +72,25 @@ test('reports unsupported when WebGPU is unavailable', async () => {
 
   expect(state.status).toBe('unsupported');
   expect(model.initialize).not.toHaveBeenCalled();
+});
+
+
+test('restores ready state when task-context inference fails after initialization', async () => {
+  vi.stubGlobal('navigator', { gpu: {} });
+  const model = createModelMock(true);
+  vi.mocked(model.generateTaskIntent).mockRejectedValue(new Error('inference failed'));
+  const manager = new LocalModelManager(model);
+  await manager.prepare();
+
+  await expect(manager.inferTaskIntent({
+    requestId: 'task-1',
+    goal: 'Fill a form',
+    snapshot: { snapshotId: 's1', url: 'https://example.test', title: 'Form', elements: [] },
+    responseKind: 'task_intent',
+  })).rejects.toThrow('inference failed');
+
+  expect(manager.getState()).toMatchObject({
+    status: 'ready',
+    progress: 1,
+  });
 });

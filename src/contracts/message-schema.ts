@@ -1,6 +1,7 @@
 import type { ModelAction } from './action-schema';
 import type { DOMSchema } from './dom-schema';
 import type { TaskContext } from './capability-schema';
+import type { PromptTaskIntent } from './task-intent-schema';
 
 export type InferenceRequestType = 'inference/request';
 export type InferenceProgressType = 'inference/progress';
@@ -37,6 +38,8 @@ export interface ModelReadyMessage {
   cached: true;
 }
 
+export type InferenceResponseKind = 'action' | 'task_intent';
+
 export interface InferenceRequestMessage {
   type: InferenceRequestType;
   requestId: string;
@@ -44,6 +47,7 @@ export interface InferenceRequestMessage {
   snapshot: DOMSchema;
   taskContext?: TaskContext;
   prompt?: string;
+  responseKind?: InferenceResponseKind;
 }
 
 export interface InferenceProgressMessage {
@@ -69,7 +73,9 @@ export interface InferenceMetrics {
 export interface InferenceResponseMessage {
   type: InferenceResponseType;
   requestId: string;
-  modelAction: ModelAction;
+  responseKind?: InferenceResponseKind;
+  modelAction?: ModelAction;
+  taskIntent?: PromptTaskIntent;
   metrics: InferenceMetrics;
 }
 
@@ -109,10 +115,13 @@ export interface InferenceRequestInput {
   snapshot: DOMSchema;
   taskContext?: TaskContext;
   prompt?: string;
+  responseKind?: InferenceResponseKind;
 }
 
 export interface InferenceResult {
   requestId: string;
-  modelAction: ModelAction;
+  responseKind?: InferenceResponseKind;
+  modelAction?: ModelAction;
+  taskIntent?: PromptTaskIntent;
   metrics: InferenceMetrics;
 }

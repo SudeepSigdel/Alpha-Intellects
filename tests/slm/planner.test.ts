@@ -61,7 +61,7 @@ test('connects the UI goal and DOM snapshot to the typed action prompt', async (
     taskContext: {
       task_type: 'browser_action_proposal',
       allowed_capabilities: ['CLICK', 'TYPE', 'SELECT', 'SCROLL', 'NAVIGATE'],
-      denied_capabilities: ['UPLOAD', 'PAYMENT', 'SEND_EMAIL', 'FILE_READ'],
+      denied_capabilities: ['UPLOAD', 'PAYMENT', 'FILE_READ'],
     },
   });
   expect(result.domContext).toBe(domSnapshotToContext(snapshot));

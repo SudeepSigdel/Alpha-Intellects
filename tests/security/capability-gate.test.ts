@@ -182,8 +182,8 @@ describe('authorizeAction', () => {
 
   it('gives explicit denial precedence over allowance', () => {
     const conflictingPolicy: CapabilityPolicy = {
-      allowed: ['TYPE_TEXT'],
-      denied: ['TYPE_TEXT'],
+      allowed: ['TYPE'],
+      denied: ['TYPE'],
     };
 
     const decision = authorizeAction(typeAction, safeContext, conflictingPolicy);

@@ -18,7 +18,7 @@ export interface TaskContext {
   [key: string]: unknown;
 }
 
-export const CAPABILITIES = ['CLICK', 'TYPE_TEXT', 'SELECT', 'SCROLL', 'NAVIGATE'] as const;
+export const CAPABILITIES = ['CLICK', 'TYPE', 'SELECT', 'SCROLL', 'NAVIGATE'] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -36,8 +36,8 @@ export function taskContextToPolicy(ctx: TaskContext): CapabilityPolicy {
       case 'CLICK':
         return 'CLICK';
       case 'TYPE':
-      case 'TYPE_TEXT':
-        return 'TYPE_TEXT';
+      case 'TYPE_TEXT': // accepted only as a backwards-compatible input alias
+        return 'TYPE';
       case 'SELECT':
         return 'SELECT';
       case 'SCROLL':

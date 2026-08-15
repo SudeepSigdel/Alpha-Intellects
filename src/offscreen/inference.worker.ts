@@ -4,7 +4,6 @@ import {
   type InitProgressCallback,
   type MLCEngine,
 } from '@mlc-ai/web-llm';
-import type { DOMSchema } from '../contracts/dom-schema';
 import type {
   InferenceErrorMessage,
   InferenceMetrics,
@@ -15,6 +14,7 @@ import type {
   ModelStatusResponseMessage,
 } from '../contracts/message-schema';
 import { MODEL_ACTION_JSON_SCHEMA_STRING } from '../model/action-json-schema';
+import { TASK_INTENT_JSON_SCHEMA_STRING } from '../model/task-intent-json-schema';
 import { createAegisWebLLMConfig } from '../model/webllm-app-config';
 import { DEFAULT_INFERENCE_MAX_TOKENS, INFERENCE_MESSAGE_TYPES, PERSON1_MODEL_ID } from '../shared/constants';
 import {
@@ -36,6 +36,7 @@ import {
   isModelPrepareRequestMessage,
   isModelStatusRequestMessage,
   parseProposedAction,
+  parseProposedTaskIntent,
   serializeInferenceMessage,
 } from './inference-shared';
 
@@ -237,7 +238,9 @@ async function executeInferenceRequest(
     createInferenceProgressMessage(
       request.requestId,
       'generating',
-      'Generating a structured action proposal.',
+      request.responseKind === 'task_intent'
+        ? 'Generating structured task context.'
+        : 'Generating a structured action proposal.',
       now() - requestStartMs,
       0.5,
       PERSON1_MODEL_ID,
@@ -257,10 +260,12 @@ async function executeInferenceRequest(
         },
       ],
       temperature: 0.2,
-      max_tokens: DEFAULT_INFERENCE_MAX_TOKENS,
+      max_tokens: request.responseKind === 'task_intent' ? 512 : DEFAULT_INFERENCE_MAX_TOKENS,
       response_format: {
         type: 'json_object',
-        schema: MODEL_ACTION_JSON_SCHEMA_STRING,
+        schema: request.responseKind === 'task_intent'
+          ? TASK_INTENT_JSON_SCHEMA_STRING
+          : MODEL_ACTION_JSON_SCHEMA_STRING,
       },
       extra_body: {
         enable_latency_breakdown: true,
@@ -288,7 +293,9 @@ async function executeInferenceRequest(
       throw new MalformedModelOutputError('Model output was empty.');
     }
 
-    const modelAction = parseProposedAction(rawOutput);
+    const structuredResult = request.responseKind === 'task_intent'
+      ? parseProposedTaskIntent(rawOutput)
+      : parseProposedAction(rawOutput);
     const inferenceMs = now() - requestStartMs;
     const metrics = toInferenceMetrics(completion, inferenceMs);
 
@@ -303,7 +310,12 @@ async function executeInferenceRequest(
       ),
     );
 
-    return createInferenceResponseMessage(request.requestId, modelAction, metrics);
+    return createInferenceResponseMessage(
+      request.requestId,
+      structuredResult,
+      metrics,
+      request.responseKind ?? 'action',
+    );
   } catch (error) {
     if (activeRequest?.requestId === request.requestId && activeRequest.cancelRequested) {
       void engine.interruptGenerate();
@@ -401,6 +413,19 @@ export function createInferenceWorkerRuntime(
   };
 }
 
+export function inferenceRequestMessageToInput(
+  message: InferenceRequestInput,
+): InferenceRequestInput {
+  return {
+    requestId: message.requestId,
+    goal: message.goal,
+    snapshot: message.snapshot,
+    taskContext: message.taskContext,
+    prompt: message.prompt,
+    responseKind: message.responseKind,
+  };
+}
+
 function postWorkerMessage(message: InferenceWorkerMessage): void {
   if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
     self.postMessage(serializeInferenceMessage(message));
@@ -416,13 +441,7 @@ if (typeof DedicatedWorkerGlobalScope !== 'undefined' && self instanceof Dedicat
     const message = event.data;
 
     if (isInferenceRequestMessage(message)) {
-      const response = await runtime.handleRequest({
-        requestId: message.requestId,
-        goal: message.goal,
-        snapshot: message.snapshot as DOMSchema,
-        taskContext: message.taskContext,
-        prompt: message.prompt,
-      });
+      const response = await runtime.handleRequest(inferenceRequestMessageToInput(message));
       postWorkerMessage(response);
       return;
     }

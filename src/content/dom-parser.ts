@@ -68,6 +68,10 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
       return 'link';
     }
 
+    if (element.isContentEditable) {
+      return 'textbox';
+    }
+
     if (element instanceof HTMLInputElement) {
       switch (element.type) {
         case 'checkbox':
@@ -126,6 +130,28 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
 
   const getAriaLabel = (element: HTMLElement): string | undefined => normalizeText(element.getAttribute('aria-label'));
 
+  const getGroupLabel = (element: HTMLElement): string | undefined => {
+    const role = getRole(element);
+    if (role !== 'radio' && role !== 'checkbox' && role !== 'option') return undefined;
+
+    const group = element.closest('[role="radiogroup"], [role="group"], [role="listbox"], fieldset');
+    if (group instanceof HTMLElement) {
+      const explicit = getAriaLabel(group) ?? getLabel(group);
+      if (explicit) return explicit;
+      const legend = group.querySelector('legend, [role="heading"]');
+      if (legend) {
+        const text = getVisibleText(legend);
+        if (text) return text;
+      }
+    }
+
+    // Google Forms places each question inside role=listitem and typically
+    // renders the question text as a heading near the custom radio control.
+    const question = element.closest('[role="listitem"]');
+    const heading = question?.querySelector('[role="heading"], legend');
+    return heading ? getVisibleText(heading) : undefined;
+  };
+
   const getCommonFields = (element: HTMLElement): Partial<DOMElement> => {
     const fields: Partial<DOMElement> = {};
 
@@ -144,13 +170,22 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
       fields.ariaLabel = ariaLabel;
     }
 
+    const groupLabel = getGroupLabel(element);
+    if (groupLabel) fields.groupLabel = groupLabel;
+
     const name = normalizeText(element.getAttribute('name'));
     if (name) {
       fields.name = name;
     }
 
-    const placeholder = normalizeText(element.getAttribute('placeholder'));
-    if (placeholder && (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)) {
+    const htmlId = normalizeText(element.id);
+    if (htmlId) fields.htmlId = htmlId;
+
+    const title = normalizeText(element.getAttribute('title'));
+    if (title) fields.title = title;
+
+    const placeholder = normalizeText(element.getAttribute('placeholder')) ?? normalizeText(element.getAttribute('aria-placeholder'));
+    if (placeholder && (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element.isContentEditable)) {
       fields.placeholder = placeholder;
     }
 
@@ -171,11 +206,18 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
       if (max) fields.max = max;
     }
 
-    if (element instanceof HTMLButtonElement || element instanceof HTMLAnchorElement) {
+    if (
+      element instanceof HTMLButtonElement
+      || element instanceof HTMLAnchorElement
+      || ['button', 'radio', 'checkbox', 'option'].includes(element.getAttribute('role') ?? '')
+    ) {
       const text = getVisibleText(element);
-      if (text) {
-        fields.text = text;
-      }
+      if (text) fields.text = text;
+    }
+
+    if (element instanceof HTMLInputElement && ['button', 'submit', 'reset', 'image'].includes(element.type)) {
+      const text = normalizeText(element.value) ?? normalizeText(element.getAttribute('alt'));
+      if (text) fields.text = text;
     }
 
     const disabled = element instanceof HTMLInputElement
@@ -185,8 +227,9 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
       ? element.disabled
       : undefined;
 
-    if (disabled !== undefined) {
-      fields.disabled = disabled;
+    const ariaDisabled = element.getAttribute('aria-disabled') === 'true';
+    if (disabled !== undefined || ariaDisabled) {
+      fields.disabled = disabled === true || ariaDisabled;
     }
 
     const selected = element instanceof HTMLSelectElement
@@ -200,7 +243,7 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
     return fields;
   };
 
-  const supportedElements = Array.from(document.querySelectorAll('input, button, select, textarea, a[href]')).filter(
+  const supportedElements = Array.from(document.querySelectorAll('input, button, select, textarea, a[href], [role=button], [role=radio], [role=checkbox], [role=listbox], [role=combobox], [role=textbox], [contenteditable=true]')).filter(
     (element): element is HTMLElement => {
       if (!(element instanceof HTMLElement)) {
         return false;
@@ -240,7 +283,7 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
 
       if (element.type === 'checkbox' || element.type === 'radio') {
         snapshotElement.checked = element.checked;
-      } else if (element.type !== 'password' && element.type !== 'file' && element.value.length > 0) {
+      } else if (['text', 'search', 'email', 'tel', 'url', 'number', 'range', 'date', 'month', 'week', 'time', 'datetime-local', 'color'].includes(element.type) && element.value.length > 0) {
         snapshotElement.hasValue = true;
       }
     }
@@ -255,6 +298,26 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
         text: normalizeText(option.text) ?? '',
         selected: option.selected || undefined,
         disabled: option.disabled || undefined,
+      }));
+    }
+
+    if (element.isContentEditable) {
+      snapshotElement.type = 'contenteditable';
+      if ((element.innerText ?? element.textContent ?? '').trim().length > 0) snapshotElement.hasValue = true;
+    }
+
+    const customRole = element.getAttribute('role');
+    if (customRole === 'radio' || customRole === 'checkbox') {
+      snapshotElement.type = customRole;
+      snapshotElement.checked = element.getAttribute('aria-checked') === 'true';
+    }
+
+    if (customRole === 'listbox' || customRole === 'combobox') {
+      snapshotElement.options = Array.from(element.querySelectorAll('[role="option"]')).map((option): DOMOption => ({
+        value: option.getAttribute('data-value') ?? option.getAttribute('aria-label') ?? normalizeText(option.textContent) ?? '',
+        text: normalizeText(option.textContent) ?? option.getAttribute('aria-label') ?? '',
+        selected: option.getAttribute('aria-selected') === 'true' || undefined,
+        disabled: option.getAttribute('aria-disabled') === 'true' || undefined,
       }));
     }
 
