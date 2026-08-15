@@ -19,7 +19,8 @@ function extensionEntryRoot(): Plugin {
       }
       const html = readFileSync(nested, 'utf8')
         .replaceAll('../../sidepanel.js', './sidepanel.js')
-        .replaceAll('../../assets/', './assets/');
+        .replaceAll('../../assets/', './assets/')
+        .replace(/^\s*<link rel="modulepreload"[^>]*>\r?\n?/gm, '');
       writeFileSync(root, html);
       rmSync(dirname(nested), { recursive: true, force: true });
       console.log('[aegisweb] emitted side panel HTML at dist/sidepanel.html');

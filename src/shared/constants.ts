@@ -1,4 +1,4 @@
-export const PERSON1_MODEL_ID = 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC';
+export const PERSON1_MODEL_ID = 'Qwen3-4B-q4f16_1-MLC';
 
 export const DEFAULT_INFERENCE_CONTEXT_WINDOW = 4096;
 export const DEFAULT_INFERENCE_MAX_TOKENS = 128;

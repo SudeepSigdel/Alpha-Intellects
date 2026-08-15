@@ -3,6 +3,7 @@ import { validateModelRequest } from './Model';
 import type { Model, ModelRequest, ModelResponse, LocalModelConfig } from './types';
 import type { InferenceProgressMessage, InferenceRequestInput } from '../contracts/message-schema';
 import { validatePromptTaskIntent, type PromptTaskIntent } from '../contracts/task-intent-schema';
+import { validateBrowserTaskPlan, validateGeneratedFieldContent, type BrowserTaskPlan, type GeneratedFieldContent } from '../contracts/browser-task-plan-schema';
 import { createOffscreenInferenceHost, type OffscreenInferenceHost } from '../offscreen/offscreen';
 
 type HostFactory = () => OffscreenInferenceHost;
@@ -18,6 +19,11 @@ export class WebLLMModel implements Model {
   private initialized = false;
 
   constructor(private readonly config: LocalModelConfig = {}, private readonly options: WebLLMModelOptions = {}) {}
+
+  private createHost(): OffscreenInferenceHost {
+    return this.options.hostFactory?.()
+      ?? createOffscreenInferenceHost({ onProgress: this.options.onProgress });
+  }
 
   private async requestInference(request: InferenceRequestInput) {
     if (!this.host) throw new ModelError('MODEL_NOT_INITIALIZED', 'The inference host is unavailable');
@@ -52,11 +58,16 @@ export class WebLLMModel implements Model {
     return String(error);
   }
 
+  private shouldRetryWithFreshWorker(error: unknown): boolean {
+    if (!(error instanceof ModelError)) return false;
+    return /Expected (?:task_intent|task_plan|generated_content) but received (?:action|a legacy action response)|legacy action response|does not match the requested structured-output contract/i.test(error.message);
+  }
+
   async initialize(): Promise<void> {
     if (this.initialized) return;
 
     try {
-      this.host = this.options.hostFactory?.() ?? createOffscreenInferenceHost({ onProgress: this.options.onProgress });
+      this.host = this.createHost();
       this.initialized = true;
     } catch (error) {
       throw new ModelError('MODEL_INITIALIZATION_FAILED', error instanceof Error ? error.message : String(error));
@@ -80,7 +91,74 @@ export class WebLLMModel implements Model {
     if (!this.host.prepareModel) {
       throw new ModelError('MODEL_INITIALIZATION_FAILED', 'The inference host does not support model preparation');
     }
-    await this.host.prepareModel(requestId);
+    try {
+      await this.host.prepareModel(requestId);
+    } catch (firstError) {
+      // Extension reloads and a WebGPU device loss can leave a stale worker
+      // behind. Retry exactly once with a newly-created worker before asking
+      // the user to intervene or clear the downloaded model cache.
+      this.host.dispose();
+      this.host = this.createHost();
+      if (!this.host.prepareModel) {
+        throw new ModelError('MODEL_INITIALIZATION_FAILED', 'The fresh inference host does not support model preparation', {
+          cause: firstError instanceof Error ? firstError : undefined,
+        });
+      }
+      try {
+        await this.host.prepareModel(`${requestId}-fresh-worker-retry`);
+      } catch (retryError) {
+        const firstMessage = this.describeInferenceError(firstError);
+        const retryMessage = this.describeInferenceError(retryError);
+        throw new ModelError(
+          'MODEL_INITIALIZATION_FAILED',
+          `Local model preparation failed after a fresh-worker retry: ${retryMessage}`,
+          { cause: new Error(firstMessage, { cause: retryError }) },
+        );
+      }
+    }
+  }
+
+  private async runStructuredInference<T>(
+    request: InferenceRequestInput,
+    responseKind: 'task_intent' | 'task_plan' | 'generated_content',
+    read: (response: Awaited<ReturnType<WebLLMModel['requestInference']>>) => T | undefined,
+    validate: (value: T) => T,
+  ): Promise<T> {
+    if (!this.initialized || this.host === null) {
+      throw new ModelError('MODEL_NOT_INITIALIZED', 'The WebLLM model must be initialized before structured inference');
+    }
+    const run = async (requestId: string): Promise<T> => {
+      const response = await this.requestInference({ ...request, requestId, responseKind });
+      const value = response.responseKind === responseKind ? read(response) : undefined;
+      if (!value) throw new ModelError('MODEL_INFERENCE_FAILED', `Expected ${responseKind} but received ${response.responseKind ?? 'a legacy action response'}.`);
+      return validate(value);
+    };
+    try {
+      return await run(request.requestId);
+    } catch (firstError) {
+      if (this.host && this.shouldRetryWithFreshWorker(firstError)) {
+        this.host.dispose();
+        this.host = this.createHost();
+        try {
+          return await run(`${request.requestId}-protocol-retry`);
+        } catch (retryError) {
+          throw new ModelError(
+            'MODEL_INFERENCE_FAILED',
+            `Structured ${responseKind} inference failed after a fresh-worker retry: ${this.describeInferenceError(retryError)}`,
+            { cause: firstError instanceof Error ? firstError : undefined },
+          );
+        }
+      }
+      throw firstError;
+    }
+  }
+
+  async generateTaskPlan(request: InferenceRequestInput): Promise<BrowserTaskPlan> {
+    return this.runStructuredInference(request, 'task_plan', (response) => response.taskPlan, validateBrowserTaskPlan);
+  }
+
+  async generateFieldContent(request: InferenceRequestInput): Promise<GeneratedFieldContent> {
+    return this.runStructuredInference(request, 'generated_content', (response) => response.generatedContent, validateGeneratedFieldContent);
   }
 
 
@@ -110,10 +188,9 @@ export class WebLLMModel implements Model {
       // An extension reload can leave an older module worker alive briefly. A
       // one-time fresh-worker retry upgrades the protocol without asking the
       // user to re-enter the task or silently falling back to an action schema.
-      if (this.host) {
+      if (this.host && this.shouldRetryWithFreshWorker(firstError)) {
         this.host.dispose();
-        this.host = this.options.hostFactory?.()
-          ?? createOffscreenInferenceHost({ onProgress: this.options.onProgress });
+        this.host = this.createHost();
         try {
           return await run(`${request.requestId}-protocol-retry`);
         } catch (retryError) {

@@ -98,3 +98,34 @@ The model's reasoning field is for debugging only. It must never modify authoriz
 ## Data minimization
 
 The semantic snapshot should include only information necessary for the current task. Password values, hidden controls, secrets, full HTML, scripts, styles, and unrelated page text should not be included by default.
+
+## DOM-grounded agent workflow
+
+Form and mail tasks use a two-stage local-model workflow:
+
+```mermaid
+flowchart TD
+    G[User instruction] --> O[Active-page semantic snapshot]
+    O --> C[Deterministic page capabilities]
+    C --> P[Local SLM task plan]
+    P --> V[Schema and page-compatibility validation]
+    V -->|repairable mismatch| R[One focused SLM repair]
+    V -->|valid| X[Execution adapter]
+    R --> RV{Repaired plan compatible?}
+    RV -->|yes| X
+    RV -->|no| D[Deterministic DOM-grounded recovery]
+    D --> DV{Recovery safe and non-empty?}
+    DV -->|yes| X
+    DV -->|no| B[Block without browser execution]
+    X -->|generated field| T[Local SLM content generation]
+    T --> Q[Content validation]
+    Q --> E[Controlled field executor]
+    E --> F[Fresh snapshot verification]
+    F --> S[Optional readiness check and confirmed commit]
+```
+
+The page mode is authoritative. Email-like words in a user instruction cannot route a normal website contact form to the Gmail adapter. Requested field work runs before submission readiness is evaluated, allowing a task to finish partially when unrelated required fields are missing.
+
+A deterministic recovery plan is not a free-form replacement for the SLM. It may recover only a DOM-grounded operation and target (or an exact value explicitly supplied by the user), and it executes only after the same compatibility, security, authorization, and verification checks as an SLM plan. Generated prose still requires the local SLM.
+
+Every side-panel run also owns a privacy-safe local trace. The trace records ordered workflow stages and reason codes in the side-panel DevTools console, while omitting raw prompts, DOM snapshots, typed/generated values, credentials, and sensitive URL components. The trace is diagnostic only and cannot change authorization or execution decisions.

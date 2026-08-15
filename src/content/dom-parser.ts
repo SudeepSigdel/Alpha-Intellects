@@ -210,6 +210,7 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
 
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
       fields.readOnly = element.readOnly;
+      if (element.maxLength >= 0) fields.maxLength = element.maxLength;
       const autocomplete = normalizeText(element.autocomplete);
       if (autocomplete && autocomplete !== 'off') fields.autocomplete = autocomplete;
     }
@@ -300,11 +301,13 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
         snapshotElement.checked = element.checked;
       } else if (['text', 'search', 'email', 'tel', 'url', 'number', 'range', 'date', 'month', 'week', 'time', 'datetime-local', 'color'].includes(element.type) && element.value.length > 0) {
         snapshotElement.hasValue = true;
+        snapshotElement.valueLength = element.value.length;
       }
     }
 
     if (element instanceof HTMLTextAreaElement && element.value.length > 0) {
       snapshotElement.hasValue = true;
+      snapshotElement.valueLength = element.value.length;
     }
 
     if (element instanceof HTMLSelectElement) {
@@ -318,7 +321,11 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
 
     if (element.isContentEditable) {
       snapshotElement.type = 'contenteditable';
-      if ((element.innerText ?? element.textContent ?? '').trim().length > 0) snapshotElement.hasValue = true;
+      const editableValue = (element.innerText ?? element.textContent ?? '').trim();
+      if (editableValue.length > 0) {
+        snapshotElement.hasValue = true;
+        snapshotElement.valueLength = editableValue.length;
+      }
     }
 
     const customRole = element.getAttribute('role');

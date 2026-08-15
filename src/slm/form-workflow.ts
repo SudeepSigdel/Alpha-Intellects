@@ -27,7 +27,7 @@ function fieldKey(field: SuppliedFormField, index: number): string {
 }
 
 function descriptors(element: DOMElement): string[] {
-  return [element.label, element.ariaLabel, element.groupLabel, element.name, element.htmlId, element.title, element.placeholder, element.autocomplete, element.text]
+  return [element.label, element.ariaLabel, element.groupLabel, element.name, element.id, element.htmlId, element.title, element.placeholder, element.autocomplete, element.text]
     .map(normalize)
     .filter(Boolean);
 }
@@ -82,6 +82,7 @@ function scoreElement(element: DOMElement, requestedField: string): number {
     [element.ariaLabel, 115],
     [element.groupLabel, 112],
     [element.name, 110],
+    [element.id, 109],
     [element.htmlId, 108],
     [element.title, 106],
     [element.autocomplete, 105],
@@ -243,6 +244,37 @@ export function resolveSuppliedFormField(
     action: { type: 'TYPE', targetId: element.id, value: field.value },
     reason: 'Matched the field and preserved the exact user-supplied value.',
   };
+}
+
+/**
+ * Verifies that an editable control retained the complete supplied value without
+ * exposing that value in the semantic DOM snapshot. `valueLength` catches the
+ * common partial-write/reversion case that a boolean `hasValue` cannot detect.
+ */
+export function isSuppliedFormFieldRetained(
+  snapshot: DOMSnapshot,
+  field: SuppliedFormField,
+): boolean {
+  const resolution = resolveSuppliedFormField(snapshot, field, 0);
+  if (resolution.status === 'satisfied') return true;
+  if (!resolution.targetId) return false;
+  const element = snapshot.elements.find((candidate) => candidate.id === resolution.targetId);
+  if (!element) return false;
+
+  const type = element.type?.toLowerCase() ?? element.role?.toLowerCase();
+  if (type === 'checkbox' || type === 'radio') {
+    return element.checked === /^(?:true|yes|on|checked|1)$/i.test(field.value);
+  }
+  if (element.tag === 'select' || element.role === 'listbox' || element.role === 'combobox') {
+    return element.options?.some((option) => option.selected
+      && [option.value, option.text].some((value) => normalize(value) === normalize(field.value))) === true;
+  }
+
+  if (typeof element.valueLength === 'number') {
+    const expectedLength = element.type === 'contenteditable' ? field.value.trim().length : field.value.length;
+    return element.hasValue === true && element.valueLength === expectedLength;
+  }
+  return element.hasValue === true;
 }
 
 export function resolveNextSuppliedFormField(

@@ -19,9 +19,12 @@ export interface DOMElement {
   title?: string;
   groupLabel?: string;
   hasValue?: boolean;
+  /** Length of the retained editable value; the value itself is never exposed. */
+  valueLength?: number;
   autocomplete?: string;
   min?: string;
   max?: string;
+  maxLength?: number;
   required?: boolean;
   valid?: boolean;
   readOnly?: boolean;

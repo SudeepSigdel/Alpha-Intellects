@@ -46,27 +46,37 @@ export async function runTargetActionInPage(
         return { ok: false, reason: 'not-editable' };
       }
 
-      const previousValue = element.value;
       const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
       const valueSetter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
-      element.focus();
-
-      // execCommand follows the browser's editing path and is observed by rich
-      // applications such as Gmail more reliably than assignment alone.
-      if (typeof document.execCommand === 'function') {
-        element.select();
-        document.execCommand('insertText', false, nextValue);
-      }
-      if (element.value !== nextValue) {
-        if (valueSetter) valueSetter.call(element, nextValue);
-        else element.value = nextValue;
-      }
-
       const trackedElement = element as typeof element & { _valueTracker?: { setValue: (value: string) => void } };
-      trackedElement._valueTracker?.setValue(previousValue);
-      element.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, composed: true, inputType: 'insertText', data: nextValue }));
-      element.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: nextValue }));
-      element.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+      const applyValue = (useEditingCommand: boolean) => {
+        const previousValue = element.value;
+        element.scrollIntoView({ block: 'center', inline: 'nearest' });
+        element.focus({ preventScroll: true });
+        element.select();
+        element.dispatchEvent(new InputEvent('beforeinput', {
+          bubbles: true, composed: true, cancelable: true, inputType: 'insertReplacementText', data: nextValue,
+        }));
+
+        // Native prototype assignment is required for React and other frameworks
+        // that install an instance-level value tracker. execCommand is retained as
+        // a second-pass browser editing path for pages that ignore assignment.
+        if (useEditingCommand && typeof document.execCommand === 'function') {
+          document.execCommand('insertText', false, nextValue);
+        }
+        if (element.value !== nextValue) {
+          if (valueSetter) valueSetter.call(element, nextValue);
+          else element.value = nextValue;
+        }
+
+        trackedElement._valueTracker?.setValue(previousValue);
+        element.dispatchEvent(new InputEvent('input', {
+          bubbles: true, composed: true, inputType: 'insertReplacementText', data: nextValue,
+        }));
+        element.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+      };
+
+      applyValue(false);
 
       const recipientField = /^(?:to|cc|bcc)$/i.test(element.name)
         || /(?:recipients?|send to)/i.test(element.getAttribute('aria-label') ?? '');
@@ -95,8 +105,17 @@ export async function runTargetActionInPage(
       }
 
       element.blur();
-      await wait(25);
-      return { ok: element.value === nextValue, value: element.value };
+      await wait(75);
+      if (element.value !== nextValue) {
+        applyValue(true);
+        element.blur();
+        await wait(100);
+      }
+      return {
+        ok: element.value === nextValue,
+        value: element.value,
+        ...(element.value !== nextValue ? { reason: 'value-not-retained' } : {}),
+      };
     }
 
     if (element instanceof HTMLElement && element.isContentEditable) {

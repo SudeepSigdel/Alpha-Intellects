@@ -66,6 +66,43 @@ describe('WebLLMModel adapter', () => {
     await expect(model.initialize()).rejects.toBeInstanceOf(ModelError);
   });
 
+  it('retries model preparation once with a fresh worker and preserves both failures', async () => {
+    const firstHost: OffscreenInferenceHost = {
+      requestInference: vi.fn(),
+      prepareModel: vi.fn().mockRejectedValue(Object.assign(new Error('WebLLM model loading failed.'), {
+        code: 'MODEL_LOAD_FAILED',
+        details: 'GPU device was lost.',
+      })),
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+    const secondHost: OffscreenInferenceHost = {
+      requestInference: vi.fn(),
+      prepareModel: vi.fn().mockRejectedValue(Object.assign(new Error('WebLLM model loading failed.'), {
+        code: 'MODEL_LOAD_FAILED',
+        details: 'Out of memory while allocating buffers.',
+      })),
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+    const hostFactory = vi.fn()
+      .mockReturnValueOnce(firstHost)
+      .mockReturnValueOnce(secondHost);
+    const model = new WebLLMModel({}, { hostFactory });
+    await model.initialize();
+
+    const outcome = await model.prepare('prepare-1').catch((error: unknown) => error);
+
+    expect(firstHost.prepareModel).toHaveBeenCalledWith('prepare-1');
+    expect(firstHost.dispose).toHaveBeenCalledOnce();
+    expect(secondHost.prepareModel).toHaveBeenCalledWith('prepare-1-fresh-worker-retry');
+    expect(outcome).toBeInstanceOf(ModelError);
+    expect((outcome as Error).message).toContain('Out of memory while allocating buffers.');
+    expect((outcome as Error).cause).toBeInstanceOf(Error);
+  });
+
   it('throws generate before initialize', async () => {
     const mockHost = makeMockHost({});
     const model = new WebLLMModel({}, { hostFactory: () => mockHost });
@@ -204,20 +241,26 @@ describe('WebLLMModel adapter', () => {
     expect(intent.fields).toEqual([{ field: 'Age', value: '22' }]);
   });
 
-  it('cancels and reports a bounded timeout instead of hanging indefinitely', async () => {
+  it('cancels and reports a bounded timeout without rebuilding the worker', async () => {
     vi.useFakeTimers();
     try {
       const requestSpy = vi.fn(async () => new Promise<InferenceResponseMessage>(() => undefined));
       const cancelInference = vi.fn();
+      const dispose = vi.fn();
       const host: OffscreenInferenceHost = {
         requestInference: requestSpy,
         cancelInference,
-        dispose: vi.fn(),
+        dispose,
         getWorker: () => ({} as Worker),
       };
-      const model = new WebLLMModel({}, { hostFactory: () => host, inferenceTimeoutMs: 1_000 });
+      const hostFactory = vi.fn(() => host);
+      const model = new WebLLMModel({}, { hostFactory, inferenceTimeoutMs: 1_000 });
       await model.initialize();
-      const pending = model.generate({ task: 'Click apply', snapshot }).catch((error: Error) => error);
+      const pending = model.generateTaskPlan({
+        requestId: 'plan-timeout',
+        goal: 'Write a complete message',
+        snapshot,
+      }).catch((error: Error) => error);
 
       await vi.advanceTimersByTimeAsync(1_001);
       const outcome = await pending;
@@ -225,6 +268,8 @@ describe('WebLLMModel adapter', () => {
       if (!(outcome instanceof Error)) throw new Error('Expected timeout error.');
       expect(outcome.message).toContain('timed out');
       expect(cancelInference).toHaveBeenCalledWith(expect.any(String), 'Inference timed out.');
+      expect(hostFactory).toHaveBeenCalledTimes(1);
+      expect(dispose).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
@@ -371,4 +416,29 @@ describe('WebLLMModel adapter', () => {
     });
     await model.dispose();
   });
+
+  it('requests structured task plans and generated field content', async () => {
+    const requestInference = vi.fn(async (request: InferenceRequestInput) => {
+      if (request.responseKind === 'task_plan') {
+        return {
+          type: 'inference/response' as const, requestId: request.requestId, responseKind: 'task_plan' as const,
+          taskPlan: { pageMode: 'CONTACT_FORM' as const, steps: [], commit: 'NONE' as const, unresolved: [], reason: 'Plan.' },
+          metrics: { modelId: 'person1' },
+        };
+      }
+      return {
+        type: 'inference/response' as const, requestId: request.requestId, responseKind: 'generated_content' as const,
+        generatedContent: { text: 'Finished message.' }, metrics: { modelId: 'person1' },
+      };
+    });
+    const host: OffscreenInferenceHost = { requestInference, cancelInference: vi.fn(), dispose: vi.fn(), getWorker: () => ({} as Worker) };
+    const model = new WebLLMModel({}, { hostFactory: () => host });
+    await model.initialize();
+
+    await expect(model.generateTaskPlan({ requestId: 'plan-1', goal: 'Plan', snapshot })).resolves.toMatchObject({ pageMode: 'CONTACT_FORM' });
+    await expect(model.generateFieldContent({ requestId: 'content-1', goal: 'Write', snapshot })).resolves.toEqual({ text: 'Finished message.' });
+    expect(requestInference).toHaveBeenNthCalledWith(1, expect.objectContaining({ responseKind: 'task_plan' }));
+    expect(requestInference).toHaveBeenNthCalledWith(2, expect.objectContaining({ responseKind: 'generated_content' }));
+  });
+
 });

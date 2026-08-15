@@ -67,6 +67,19 @@ test('executes an allowed TYPE proposal using its semantic element id', async ()
   expect(controller.type).toHaveBeenCalledWith('e1', 'Ada Lovelace');
 });
 
+test('reports validation, authorization, and browser execution stages without action values', async () => {
+  const controller = controllerMock();
+  const onEvent = vi.fn();
+  await executeProposalSafely({
+    version: 1, requestId: 'r1', snapshotId: 's1', type: 'TYPE', targetId: 'e1', value: 'private typed value',
+  }, plan, controller, { onEvent });
+
+  expect(onEvent.mock.calls.map(([event]) => event.stage)).toEqual([
+    'ACTION_VALIDATED', 'AUTHORIZATION_ALLOWED', 'EXECUTION_STARTED', 'EXECUTION_SUCCEEDED',
+  ]);
+  expect(JSON.stringify(onEvent.mock.calls)).not.toContain('private typed value');
+});
+
 test('blocks password typing before calling the browser controller', async () => {
   const controller = controllerMock();
   const result = await executeProposalSafely({

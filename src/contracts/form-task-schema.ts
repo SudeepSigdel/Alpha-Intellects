@@ -7,7 +7,6 @@ export interface SuppliedFormField {
 
 export interface AgentRunRequest {
   goal: string;
-  url?: string;
   fields?: readonly SuppliedFormField[];
   submit?: boolean;
 }

@@ -6,6 +6,30 @@ type TransformersPipeline = (input: string, options?: Record<string, unknown>) =
 
 type TransformersLoader = (config: LocalModelConfig) => Promise<TransformersPipeline>;
 
+export function resolveTransformersModelSource(config: LocalModelConfig): string {
+  const source = config.modelPath ?? config.modelId?.trim();
+  if (!source) {
+    throw new ModelError('MODEL_NOT_CONFIGURED', 'A modelId or modelPath must be configured before initialization');
+  }
+
+  if (config.modelPath) {
+    return source;
+  }
+
+  if (source === 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC' || source === 'mlc-ai/Qwen2.5-0.5B-Instruct-q4f16_1-MLC') {
+    return 'onnx-community/Qwen2.5-0.5B-Instruct';
+  }
+
+  if (source.includes('/')) {
+    return source;
+  }
+
+  throw new ModelError(
+    'MODEL_NOT_CONFIGURED',
+    `Model id "${source}" is not a Transformers-compatible repository. Use a full Hugging Face repo id like "onnx-community/Qwen2.5-0.5B-Instruct" or provide modelPath to a local transformers model.`,
+  );
+}
+
 const buildPrompt = (request: ModelRequest): string => {
   const context = request.context?.trim();
 
@@ -83,14 +107,7 @@ const extractUsage = (result: unknown): ModelUsage | undefined => {
 };
 
 const defaultLoader: TransformersLoader = async (config) => {
-  if (!config.modelId && !config.modelPath) {
-    throw new ModelError('MODEL_NOT_CONFIGURED', 'A modelId or modelPath must be configured before initialization');
-  }
-
-  const source = config.modelPath ?? config.modelId;
-  if (!source) {
-    throw new ModelError('MODEL_NOT_CONFIGURED', 'A modelId or modelPath must be configured before initialization');
-  }
+  const source = resolveTransformersModelSource(config);
 
   const { pipeline } = await import('@huggingface/transformers');
   const pipelineOptions: Record<string, unknown> = {};

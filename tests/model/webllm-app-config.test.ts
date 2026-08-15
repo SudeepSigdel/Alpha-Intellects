@@ -16,7 +16,7 @@ test('resolves the bundled model WASM relative to the generated worker at runtim
 
   expect(record.model_id).toBe(PERSON1_MODEL_ID);
   expect(record.model_lib).toBe(
-    'chrome-extension://extension-id/models/Qwen2-0.5B-Instruct-q4f16_1-webgpu.wasm',
+    'chrome-extension://extension-id/models/Qwen3-4B-q4f16_1-ctx4k_cs1k-webgpu.wasm',
   );
   expect(record.model_lib).not.toContain('undefined');
 });

@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import type { DOMSnapshot } from '../../src/contracts/dom-schema';
 import {
   hasExplicitFormFields,
+  isSuppliedFormFieldRetained,
   resolveExplicitSubmitAction,
   resolveNextSuppliedFormField,
   resolveSuppliedFormField,
@@ -51,6 +52,12 @@ describe('explicit form workflow', () => {
     });
   });
 
+  test('matches exact semantic ids as aliases for visible controls', () => {
+    expect(resolveSuppliedFormField(snapshot, { field: 'e4', value: 'Write details here' }, 0)).toMatchObject({
+      action: { type: 'TYPE', targetId: 'e4', value: 'Write details here' },
+    });
+  });
+
   test('supports explicit checkbox and radio choices', () => {
     expect(resolveSuppliedFormField(snapshot, { field: 'Accept the terms', value: 'true' }, 0)).toMatchObject({
       action: { type: 'CLICK', targetId: 'e6' },
@@ -80,6 +87,25 @@ describe('explicit form workflow', () => {
   test('reports unmatched fields and invalid options instead of guessing', () => {
     expect(resolveSuppliedFormField(snapshot, { field: 'Unknown field', value: 'anything' }, 0).status).toBe('unmatched');
     expect(resolveSuppliedFormField(snapshot, { field: 'Country', value: 'Canada' }, 0)).toMatchObject({ status: 'unmatched' });
+  });
+
+  test('rejects a partial retained text value even though the field is non-empty', () => {
+    const expected = 'Hello, this is the complete workshop request message.';
+    const partialSnapshot: DOMSnapshot = {
+      ...snapshot,
+      elements: snapshot.elements.map((element) => element.id === 'e4'
+        ? { ...element, hasValue: true, valueLength: 'Hi [Name],'.length }
+        : element),
+    };
+    const completeSnapshot: DOMSnapshot = {
+      ...snapshot,
+      elements: snapshot.elements.map((element) => element.id === 'e4'
+        ? { ...element, hasValue: true, valueLength: expected.length }
+        : element),
+    };
+
+    expect(isSuppliedFormFieldRetained(partialSnapshot, { field: 'Notes', value: expected })).toBe(false);
+    expect(isSuppliedFormFieldRetained(completeSnapshot, { field: 'Notes', value: expected })).toBe(true);
   });
 
   test('moves through supplied fields in order without generating additional actions', () => {
