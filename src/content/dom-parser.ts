@@ -189,8 +189,23 @@ export function extractDOMSnapshot(options: DOMSnapshotExtractionOptions = {}): 
       fields.placeholder = placeholder;
     }
 
-    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
-      fields.required = element.required;
+    const nativeRequired = element instanceof HTMLInputElement
+      || element instanceof HTMLTextAreaElement
+      || element instanceof HTMLSelectElement
+      ? element.required
+      : false;
+    const ariaRequired = element.getAttribute('aria-required') === 'true';
+    const requiredGroup = element.closest('[role="radiogroup"][aria-required="true"], [role="group"][aria-required="true"], fieldset[aria-required="true"]');
+    if (nativeRequired || ariaRequired || requiredGroup) {
+      fields.required = true;
+    }
+
+    if (
+      element instanceof HTMLInputElement
+      || element instanceof HTMLTextAreaElement
+      || element instanceof HTMLSelectElement
+    ) {
+      if (element.willValidate) fields.valid = element.checkValidity();
     }
 
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {

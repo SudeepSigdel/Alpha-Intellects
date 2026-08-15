@@ -63,6 +63,10 @@ function formatElement(element: DOMElement): string[] {
     parts.push('required');
   }
 
+  if (element.valid === false) {
+    parts.push('invalid');
+  }
+
   if (element.readOnly) {
     parts.push('readonly');
   }

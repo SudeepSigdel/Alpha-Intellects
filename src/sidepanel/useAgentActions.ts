@@ -14,7 +14,7 @@ import {
 import { inferPlannedAction } from '../slm/inference';
 import { analyzePromptTask } from '../slm/task-intent';
 import { normalizeHttpUrl } from '../slm/form-input';
-import { planActions } from '../slm/planner';
+import { createDeterministicExecutionPlan, planActions } from '../slm/planner';
 
 import type { ActionEntry } from './App';
 import { ExtensionController } from './ExtensionController';
@@ -143,8 +143,10 @@ export function useAgentActions() {
     setBusy(true);
     setPrompt(null);
     const controller = new ExtensionController();
+    let currentStage = 'TASK ANALYSIS';
 
     try {
+      currentStage = 'NAVIGATION';
       const requestedUrl = request.url?.trim() || extractPromptUrl(normalizedGoal);
       if (requestedUrl) {
         const url = normalizeHttpUrl(requestedUrl);
@@ -159,6 +161,7 @@ export function useAgentActions() {
       }
 
       if (!explicitWorkflow) {
+        currentStage = 'PROMPT ANALYSIS';
         const analysis = await analyzePromptTask(normalizedGoal, controller);
         setPrompt(analysis.prompt);
         addEntry({
@@ -171,6 +174,7 @@ export function useAgentActions() {
         if (analysis.intent.kind === 'BLOCKED') return;
 
         if (analysis.intent.kind === 'EMAIL') {
+          currentStage = 'EMAIL WORKFLOW';
           const send = analysis.intent.submit && hasExplicitSendIntent(normalizedGoal);
           const emailResult = await controller.composeEmail({
             recipients: analysis.intent.recipients,
@@ -192,6 +196,7 @@ export function useAgentActions() {
         }
 
         if (analysis.intent.kind === 'FORM') {
+          currentStage = 'FORM CONTEXT';
           workflowFields = analysis.intent.fields;
           workflowSubmit = analysis.intent.submit && hasExplicitSubmitIntent(normalizedGoal);
           explicitWorkflow = hasExplicitFormFields(workflowFields);
@@ -237,18 +242,16 @@ export function useAgentActions() {
       }
 
       if (explicitWorkflow) {
+        currentStage = 'FORM EXECUTION';
         const completedFieldKeys = new Set<string>();
         const maximumSteps = workflowFields.length + 2;
         let hadFieldFailure = false;
 
         for (let step = 0; step < maximumSteps; step += 1) {
-          const plan = await planActions(normalizedGoal, { controller });
-          if (plan.status !== 'ready') throw new Error(plan.status === 'blocked' ? plan.domError : 'Could not read the active page.');
-          // Explicit form values stay on the deterministic execution path and are
-          // never added to or sent through the model prompt.
-          setPrompt(null);
+          const snapshot = await controller.extractDOMSnapshot();
+          const plan = createDeterministicExecutionPlan(normalizedGoal, snapshot);
 
-          const resolution = resolveNextSuppliedFormField(plan.request.snapshot, workflowFields, completedFieldKeys);
+          const resolution = resolveNextSuppliedFormField(snapshot, workflowFields, completedFieldKeys);
           if (!resolution) {
             if (workflowSubmit && hadFieldFailure) {
               addEntry({
@@ -345,11 +348,16 @@ export function useAgentActions() {
         return;
       }
 
+      currentStage = 'MODEL ACTION PLANNING';
       if (modelManager.getState().status !== 'ready') await modelManager.prepare();
       const completedActions: string[] = [];
       const blockedActions: string[] = [];
       const actionAttempts = new Map<string, number>();
-      for (let step = 0; step < 8; step += 1) {
+      let consecutiveBlockedActions = 0;
+      let stoppedBeforeLimit = false;
+      const maximumModelSteps = 8;
+
+      for (let step = 0; step < maximumModelSteps; step += 1) {
         const plan = await planActions(normalizedGoal, { controller, completedActions, blockedActions });
         if (plan.status !== 'ready') throw new Error(plan.status === 'blocked' ? plan.domError : 'Enter a task goal.');
         setPrompt(plan.prompt);
@@ -359,13 +367,14 @@ export function useAgentActions() {
         const repeatLimit = inference.proposal.type === 'SCROLL' ? 3 : 1;
         if (attempts >= repeatLimit) {
           addEntry({
-            status: 'APPROVED',
-            action: 'TASK COMPLETE',
+            status: 'BLOCKED',
+            action: 'NO NEW ACTION AVAILABLE',
             capability: 'CONTEXT',
             note: inference.proposal.type === 'SCROLL'
-              ? 'The guarded loop stopped after the maximum repeated scroll attempts.'
-              : 'The model proposed an already completed action, so the guarded multi-step loop stopped.',
-          });
+              ? 'The guarded planner reached the repeated-scroll limit and stopped without claiming the task was complete.'
+              : 'The model repeated an already attempted action, so the guarded planner stopped without claiming completion.',
+          }, 'W');
+          stoppedBeforeLimit = true;
           break;
         }
         actionAttempts.set(fingerprint, attempts + 1);
@@ -376,18 +385,42 @@ export function useAgentActions() {
           capability: inference.proposal.type,
           note: execution.allowed ? 'Executed after model-contract and security validation.' : `Action was blocked: ${execution.reasonCode}`,
         }, execution.allowed ? 'A' : 'W');
+
         if (!execution.allowed) {
           blockedActions.push(fingerprint);
-          break;
+          consecutiveBlockedActions += 1;
+          if (consecutiveBlockedActions >= 2) {
+            addEntry({
+              status: 'BLOCKED',
+              action: 'PLANNER SAFETY STOP',
+              capability: 'CONTEXT',
+              note: 'Two consecutive proposals were blocked. The run stopped rather than repeatedly attempting unsafe or invalid actions.',
+            }, 'W');
+            stoppedBeforeLimit = true;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          continue;
         }
+
+        consecutiveBlockedActions = 0;
         completedActions.push(fingerprint);
         await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+
+      if (!stoppedBeforeLimit && completedActions.length + blockedActions.length >= maximumModelSteps) {
+        addEntry({
+          status: 'BLOCKED',
+          action: 'MODEL STEP LIMIT REACHED',
+          capability: 'CONTEXT',
+          note: `The guarded planner stopped after ${maximumModelSteps} actions. Start another run if the page still needs work.`,
+        }, 'W');
       }
     } catch (error) {
       console.error('[sidepanel] agent run failed:', error);
       addEntry({
         status: 'BLOCKED',
-        action: 'AGENT RUN',
+        action: `${currentStage} FAILED`,
         capability: 'CONTEXT',
         note: error instanceof Error ? error.message : String(error),
       }, 'W');

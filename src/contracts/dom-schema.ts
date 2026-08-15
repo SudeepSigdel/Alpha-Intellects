@@ -23,6 +23,7 @@ export interface DOMElement {
   min?: string;
   max?: string;
   required?: boolean;
+  valid?: boolean;
   readOnly?: boolean;
   disabled?: boolean;
   checked?: boolean;

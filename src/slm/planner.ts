@@ -1,4 +1,5 @@
 import type { BrowserAction } from '../browser/types';
+import type { DOMSnapshot } from '../contracts/dom-schema';
 import type { TaskContext } from '../contracts/capability-schema';
 import type { InferenceRequestInput } from '../contracts/message-schema';
 import { buildInferencePrompt } from '../model/action-prompt';
@@ -57,12 +58,38 @@ function createRequestId(): string {
   return `inference-${Date.now()}-${Math.floor(Math.random() * 100_000)}`;
 }
 
+
+export function createDeterministicExecutionPlan(
+  goal: string,
+  snapshot: DOMSnapshot,
+  requestId = createRequestId(),
+): ReadyPlanningResult {
+  const domContext = domSnapshotToContext(snapshot);
+  return {
+    status: 'ready',
+    request: {
+      requestId,
+      goal: goal.trim(),
+      snapshot,
+      taskContext: {
+        ...DEFAULT_TASK_CONTEXT,
+        task_type: 'deterministic_form_execution',
+        completed_actions: [],
+        blocked_actions: [],
+      },
+    },
+    prompt: '',
+    domContext,
+    domError: null,
+  };
+}
+
 export async function planActions(goal: string, options: PlannerOptions = {}): Promise<PlanningResult> {
-  console.log('[planner] received goal:', goal);
+  if (import.meta.env.DEV) console.log('[planner] received goal length:', goal.length);
 
   const normalizedGoal = goal.trim();
   if (!normalizedGoal) {
-    console.log('[planner] goal is empty, returning no inference prompt');
+    if (import.meta.env.DEV) console.log('[planner] goal is empty, returning no inference prompt');
     return {
       status: 'empty',
       request: null,
@@ -95,10 +122,14 @@ export async function planActions(goal: string, options: PlannerOptions = {}): P
       prompt,
     };
 
-    console.log('[planner] extracted DOM snapshot:', snapshot);
-    console.log('[planner] DOM context:\n' + domContext);
-    console.log('[planner] inference request:', request);
-    console.log('[planner] final inference prompt:\n' + prompt);
+    if (import.meta.env.DEV) {
+      console.log('[planner] prepared inference request:', {
+        requestId: request.requestId,
+        snapshotId: snapshot.snapshotId,
+        elementCount: snapshot.elements.length,
+        promptLength: prompt.length,
+      });
+    }
 
     return {
       status: 'ready',
@@ -109,7 +140,7 @@ export async function planActions(goal: string, options: PlannerOptions = {}): P
     };
   } catch (error) {
     const domError = error instanceof Error ? error.message : 'Unknown DOM extraction failure';
-    console.log('[planner] DOM extraction failed; refusing to build a prompt:', domError);
+    if (import.meta.env.DEV) console.log('[planner] DOM extraction failed; refusing to build a prompt:', domError);
 
     return {
       status: 'blocked',

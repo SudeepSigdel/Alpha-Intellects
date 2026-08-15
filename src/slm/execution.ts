@@ -28,8 +28,14 @@ function toSecurityTarget(element: DOMElement): SecurityTarget {
   } else if (element.tag === 'a') {
     kind = 'link';
   } else if (element.tag === 'input') {
-    if (element.type === 'password') kind = 'password-input';
-    else if (element.type === 'file') kind = 'file-input';
+    const description = [element.type, element.label, element.ariaLabel, element.name, element.placeholder, element.autocomplete]
+      .filter(Boolean)
+      .join(' ')
+      .toLocaleLowerCase();
+    const sensitiveText = /\b(?:password|passcode|pin|otp|one time|credit card|debit card|bank|routing|ssn|social security|passport|license|secret|token|api key)\b/.test(description);
+    const fileText = /\b(?:file|upload|attachment)\b/.test(description);
+    if (element.type === 'password' || sensitiveText) kind = 'password-input';
+    else if (element.type === 'file' || fileText) kind = 'file-input';
     else if (element.type === 'checkbox' || element.type === 'radio') kind = 'other';
     else kind = 'text-input';
   }

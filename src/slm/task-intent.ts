@@ -1,6 +1,5 @@
 import type { PromptTaskIntent } from '../contracts/task-intent-schema';
 import type { InferenceRequestInput } from '../contracts/message-schema';
-import { buildTaskIntentPrompt } from '../model/task-intent-prompt';
 import { domSnapshotToContext } from '../model/DOMContextAdapter';
 import type { ExtensionController } from '../sidepanel/ExtensionController';
 import { derivePromptTaskContext } from './prompt-task-context';
@@ -31,12 +30,23 @@ export async function analyzePromptTask(
     snapshot,
     responseKind: 'task_intent',
   };
-  const prompt = buildTaskIntentPrompt(request);
+  const domContext = domSnapshotToContext(snapshot);
+  const intent = derivePromptTaskContext(goal, snapshot);
+  const prompt = [
+    'PROMPT TASK ANALYSIS',
+    `User instruction: ${goal.trim()}`,
+    '',
+    'Derived structured context:',
+    JSON.stringify(intent, null, 2),
+    '',
+    'Current semantic DOM:',
+    domContext,
+  ].join('\n');
   return {
-    intent: derivePromptTaskContext(goal, snapshot),
+    intent,
     prompt,
     request: { ...request, prompt },
-    domContext: domSnapshotToContext(snapshot),
+    domContext,
     source: 'deterministic',
   };
 }

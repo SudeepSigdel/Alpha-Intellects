@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { BrowserManager, INTERACTIVE_DOM_ID_ATTRIBUTE } from '../src/browser';
 import { extractDOMSnapshot } from '../src/content/dom-parser';
-import { runFormSubmitInPage } from '../src/content/page-action';
+import { runFormSubmitInPage, runTargetActionInPage } from '../src/content/page-action';
 import { resolveExplicitSubmitAction, resolveSuppliedFormField } from '../src/slm/form-workflow';
 import { derivePromptTaskContext } from '../src/slm/prompt-task-context';
 import { startStaticServer, type StaticServerHandle } from './helpers/static-server';
@@ -40,6 +40,7 @@ test('extracts and resolves Google Forms-style ARIA radio and submit controls', 
     ariaLabel: 'Option 1',
     groupLabel: 'select option',
     checked: false,
+    required: true,
   });
   expect(submit).toMatchObject({ tag: 'div', role: 'button', text: 'Submit' });
 
@@ -93,4 +94,46 @@ test('confirms a form submit only when the page accepts the commit', async () =>
 
   expect(result).toEqual({ ok: true });
   expect(await page.locator('body').textContent()).toContain('Response recorded');
+});
+
+
+test('executes a prompt-only safe form workflow end to end with fresh snapshots', async () => {
+  const page = await browserManager.getPage();
+  await page.goto(`${server.url}/test-pages/google-form-like.html`);
+  const initial = await page.evaluate(extractDOMSnapshot, {
+    attributeName: INTERACTIVE_DOM_ID_ATTRIBUTE,
+  });
+  const intent = derivePromptTaskContext(
+    'Fill this form using example data, select Option 1, and do not submit it.',
+    initial,
+  );
+  const source = runTargetActionInPage.toString();
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('[role="radio"]')?.addEventListener('click', (event) => {
+      (event.currentTarget as HTMLElement).setAttribute('aria-checked', 'true');
+    });
+  });
+
+  for (const [index, field] of intent.fields.entries()) {
+    const fresh = await page.evaluate(extractDOMSnapshot, {
+      attributeName: INTERACTIVE_DOM_ID_ATTRIBUTE,
+    });
+    const resolution = resolveSuppliedFormField(fresh, field, index);
+    expect(resolution.status).toBe('action');
+    const action = resolution.action!;
+    const result = await page.evaluate(({ serialized, target, mode, payload }) => {
+      const run = (0, eval)(`(${serialized})`) as typeof runTargetActionInPage;
+      return run('data-browser-interactive-id', target, mode, payload);
+    }, {
+      serialized: source,
+      target: 'targetId' in action ? action.targetId : '',
+      mode: action.type as 'CLICK' | 'TYPE' | 'SELECT',
+      payload: 'value' in action ? action.value : null,
+    });
+    expect(result.ok).toBe(true);
+  }
+
+  expect(await page.locator('[aria-labelledby="name-question"]').inputValue()).toBe('Test User');
+  expect(await page.locator('[aria-labelledby="password-question"]').inputValue()).toBe('');
+  expect(await page.locator('[role="radio"]').getAttribute('aria-checked')).toBe('true');
 });

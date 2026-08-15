@@ -106,8 +106,8 @@ describe('explicit form workflow', () => {
     };
 
     expect(resolveSuppliedFormField(googleSnapshot, { field: 'password', value: 'bipin123' }, 0)).toMatchObject({
-      status: 'action',
-      action: { type: 'TYPE', targetId: 'e1', value: 'bipin123' },
+      status: 'blocked',
+      targetId: 'e1',
     });
     expect(resolveSuppliedFormField(googleSnapshot, { field: 'select option', value: 'Option 1' }, 1)).toMatchObject({
       status: 'action',
@@ -155,5 +155,66 @@ describe('form submission readiness', () => {
 
     expect(readiness).toMatchObject({ ready: false });
     expect(readiness.blockers[0]).toContain('email');
+  });
+});
+
+test('blocks password-labelled text controls even when the HTML type is text', () => {
+  const resolution = resolveSuppliedFormField({
+    snapshotId: 's-password-label',
+    url: 'https://example.test/form',
+    title: 'Form',
+    elements: [{ id: 'e1', tag: 'input', type: 'text', label: 'Password' }],
+  }, { field: 'Password', value: 'secret123' }, 0);
+
+  expect(resolution).toMatchObject({
+    status: 'blocked',
+    targetId: 'e1',
+  });
+});
+
+test('blocks commit when a filled control is invalid according to the page', async () => {
+  const { analyzeFormSubmissionReadiness } = await import('../../src/slm/form-workflow');
+  const readiness = analyzeFormSubmissionReadiness({
+    snapshotId: 's-invalid',
+    url: 'https://example.test/form',
+    title: 'Form',
+    elements: [{ id: 'e1', tag: 'input', label: 'Email', type: 'email', hasValue: true, valid: false }],
+  }, [{ field: 'Email', value: 'not-an-email' }]);
+
+  expect(readiness.ready).toBe(false);
+  expect(readiness.blockers[0]).toContain('invalid');
+});
+
+
+describe('required radio-group readiness', () => {
+  test('treats a required ARIA radio group as complete when any option is selected', async () => {
+    const { analyzeFormSubmissionReadiness } = await import('../../src/slm/form-workflow');
+    const readiness = analyzeFormSubmissionReadiness({
+      snapshotId: 's-radio-complete',
+      url: 'https://example.test/form',
+      title: 'Form',
+      elements: [
+        { id: 'e1', tag: 'div', role: 'radio', type: 'radio', groupLabel: 'Plan', ariaLabel: 'Basic', required: true, checked: false },
+        { id: 'e2', tag: 'div', role: 'radio', type: 'radio', groupLabel: 'Plan', ariaLabel: 'Pro', required: true, checked: true },
+      ],
+    }, [{ field: 'Plan', value: 'Pro' }]);
+
+    expect(readiness).toEqual({ ready: true, blockers: [] });
+  });
+
+  test('reports one blocker for an unselected required radio group', async () => {
+    const { analyzeFormSubmissionReadiness } = await import('../../src/slm/form-workflow');
+    const readiness = analyzeFormSubmissionReadiness({
+      snapshotId: 's-radio-empty',
+      url: 'https://example.test/form',
+      title: 'Form',
+      elements: [
+        { id: 'e1', tag: 'div', role: 'radio', type: 'radio', groupLabel: 'Plan', ariaLabel: 'Basic', required: true, checked: false },
+        { id: 'e2', tag: 'div', role: 'radio', type: 'radio', groupLabel: 'Plan', ariaLabel: 'Pro', required: true, checked: false },
+      ],
+    }, []);
+
+    expect(readiness.ready).toBe(false);
+    expect(readiness.blockers).toEqual(['Required field "Plan" has no safe value in the task prompt.']);
   });
 });

@@ -224,3 +224,14 @@ describe('authorizeAction', () => {
     });
   });
 });
+
+it('blocks typing into a text input whose semantic label is sensitive', async () => {
+  const { buildAuthorizationTargets } = await import('../../src/slm/execution');
+  const targets = buildAuthorizationTargets({
+    snapshotId: 's-sensitive-label',
+    url: 'https://example.test/form',
+    title: 'Form',
+    elements: [{ id: 'e1', tag: 'input', type: 'text', label: 'One-time password OTP' }],
+  });
+  expect(targets[0]).toMatchObject({ id: 'e1', kind: 'password-input' });
+});

@@ -16,7 +16,7 @@ export function buildInferencePrompt(request: InferenceRequestInput): string {
     'For form-filling goals, only act on an unfilled input, textarea, select, checkbox, or radio control shown in the current snapshot.',
     'Do not NAVIGATE or SCROLL while an unfilled eligible form control is visible.',
     'A filled marker in the DOM snapshot means that control already has a value; do not overwrite it.',
-    'Never type into password or file inputs.',
+    'Never type into password or file inputs, or into controls whose label/name indicates passwords, passcodes, PINs, OTPs, payment data, bank data, government identifiers, secrets, tokens, or uploads.',
     'Do not click a submit, purchase, send, or confirmation button unless the user explicitly requested submission.',
     '',
     'Output formats:',

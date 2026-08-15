@@ -33,7 +33,9 @@ function descriptors(element: DOMElement): string[] {
 }
 
 function isSensitiveField(element: DOMElement): boolean {
-  return element.type === 'password' || element.type === 'file';
+  if (element.type === 'password' || element.type === 'file') return true;
+  const description = descriptors(element).join(' ');
+  return /\b(?:password|passcode|pin|otp|one time|credit card|debit card|bank|routing|ssn|social security|passport|license|secret|token|api key|file upload)\b/.test(description);
 }
 
 type FieldIntent = 'recipient' | 'subject' | 'message' | 'generic';
@@ -289,6 +291,18 @@ function controlIsComplete(element: DOMElement): boolean {
   return false;
 }
 
+function radioGroupKey(element: DOMElement): string {
+  return normalize(element.groupLabel) || normalize(element.name) || element.id;
+}
+
+function radioGroupIsComplete(snapshot: DOMSnapshot, element: DOMElement): boolean {
+  const key = radioGroupKey(element);
+  return snapshot.elements.some((candidate) => {
+    const type = candidate.type?.toLowerCase() ?? candidate.role?.toLowerCase();
+    return type === 'radio' && radioGroupKey(candidate) === key && candidate.checked === true;
+  });
+}
+
 /**
  * Prevents a commit attempt when the live page still has required controls that
  * are empty, sensitive, ambiguous, or absent from the prompt-derived mapping.
@@ -308,15 +322,42 @@ export function analyzeFormSubmissionReadiness(
   }
 
   const blockers: string[] = [];
+  const processedRequiredRadioGroups = new Set<string>();
   for (const element of snapshot.elements) {
-    if (!element.required || element.disabled || element.readOnly || controlIsComplete(element)) continue;
+    if (element.disabled || element.readOnly) continue;
     const label = descriptors(element)[0] || element.id;
+    if (element.valid === false && controlIsComplete(element)) {
+      blockers.push(`Field "${label}" contains a value that the page reports as invalid.`);
+      continue;
+    }
+
+    const type = element.type?.toLowerCase() ?? element.role?.toLowerCase();
+    if (element.required && type === 'radio') {
+      const groupKey = radioGroupKey(element);
+      if (processedRequiredRadioGroups.has(groupKey)) continue;
+      processedRequiredRadioGroups.add(groupKey);
+      if (radioGroupIsComplete(snapshot, element)) continue;
+
+      const groupCovered = snapshot.elements.some((candidate) => {
+        const candidateType = candidate.type?.toLowerCase() ?? candidate.role?.toLowerCase();
+        return candidateType === 'radio'
+          && radioGroupKey(candidate) === groupKey
+          && coveredTargetIds.has(candidate.id);
+      });
+      if (!groupCovered) blockers.push(`Required field "${element.groupLabel ?? element.name ?? label}" has no safe value in the task prompt.`);
+      else blockers.push(`Required field "${element.groupLabel ?? element.name ?? label}" is not selected on the page.`);
+      continue;
+    }
+
+    if (!element.required || controlIsComplete(element)) continue;
     if (isSensitiveField(element)) {
       blockers.push(`Required sensitive field "${label}" cannot be filled automatically.`);
       continue;
     }
     if (!coveredTargetIds.has(element.id)) {
       blockers.push(`Required field "${label}" has no safe value in the task prompt.`);
+    } else {
+      blockers.push(`Required field "${label}" is still empty on the page.`);
     }
   }
 
