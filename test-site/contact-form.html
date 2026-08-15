@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Contact Form</title>
+<style>
+  :root {
+    --bg: #f6f5f3;
+    --card: #ffffff;
+    --text: #1f2320;
+    --muted: #6b7168;
+    --border: #dcdad4;
+    --accent: #3a5a40;
+    --accent-hover: #2f4a34;
+    --error: #b3432c;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    color: var(--text);
+    padding: 24px;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 36px;
+    width: 100%;
+    max-width: 420px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+
+  h1 {
+    font-size: 1.4rem;
+    margin: 0 0 6px;
+  }
+
+  p.sub {
+    color: var(--muted);
+    margin: 0 0 28px;
+    font-size: 0.92rem;
+  }
+
+  label {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  .field {
+    margin-bottom: 18px;
+  }
+
+  input, textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 0.95rem;
+    font-family: inherit;
+    color: var(--text);
+    background: #fff;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  textarea {
+    resize: vertical;
+    min-height: 90px;
+  }
+
+  input:focus, textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(58,90,64,0.15);
+  }
+
+  .error-msg {
+    color: var(--error);
+    font-size: 0.8rem;
+    margin-top: 4px;
+    display: none;
+  }
+
+  .field.invalid input,
+  .field.invalid textarea {
+    border-color: var(--error);
+  }
+
+  .field.invalid .error-msg {
+    display: block;
+  }
+
+  button {
+    width: 100%;
+    padding: 12px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 8px;
+    transition: background 0.15s ease;
+  }
+
+  button:hover { background: var(--accent-hover); }
+
+  .success {
+    display: none;
+    text-align: center;
+    padding: 20px 0;
+  }
+
+  .success h2 {
+    margin: 0 0 8px;
+    font-size: 1.2rem;
+  }
+
+  .success p {
+    color: var(--muted);
+    margin: 0;
+    font-size: 0.9rem;
+  }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <div id="formView">
+    <h1>Get in touch</h1>
+    <p class="sub">Fill out the form below and we'll get back to you.</p>
+
+    <form id="contactForm" novalidate>
+      <div class="field" id="nameField">
+        <label for="name">Full name</label>
+        <input type="text" id="name" name="name" placeholder="Jane Doe">
+        <div class="error-msg">Please enter your name.</div>
+      </div>
+
+      <div class="field" id="emailField">
+        <label for="email">Email</label>
+        <input type="email" id="email" name="email" placeholder="jane@example.com">
+        <div class="error-msg">Please enter a valid email address.</div>
+      </div>
+
+      <div class="field" id="phoneField">
+        <label for="phone">Phone <span style="font-weight:400;color:var(--muted)">(optional)</span></label>
+        <input type="tel" id="phone" name="phone" placeholder="+977 98XXXXXXXX">
+      </div>
+
+      <div class="field" id="messageField">
+        <label for="message">Message</label>
+        <textarea id="message" name="message" placeholder="How can we help?"></textarea>
+        <div class="error-msg">Please enter a message.</div>
+      </div>
+
+      <button type="submit">Send message</button>
+    </form>
+  </div>
+
+  <div class="success" id="successView">
+    <h2>Message sent</h2>
+    <p>Thanks for reaching out — we'll reply soon.</p>
+  </div>
+</div>
+
+<script>
+  const form = document.getElementById('contactForm');
+  const formView = document.getElementById('formView');
+  const successView = document.getElementById('successView');
+
+  function validateField(field, isValid) {
+    field.classList.toggle('invalid', !isValid);
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+
+    const name = document.getElementById('name');
+    const email = document.getElementById('email');
+    const message = document.getElementById('message');
+
+    const nameValid = name.value.trim().length > 0;
+    const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim());
+    const messageValid = message.value.trim().length > 0;
+
+    validateField(document.getElementById('nameField'), nameValid);
+    validateField(document.getElementById('emailField'), emailValid);
+    validateField(document.getElementById('messageField'), messageValid);
+
+    if (nameValid && emailValid && messageValid) {
+      formView.style.display = 'none';
+      successView.style.display = 'block';
+    }
+  });
+</script>
+
+</body>
+</html>

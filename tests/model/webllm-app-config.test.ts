@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
-import { createAegisModelRecord, createAegisWebLLMConfig } from '../../src/model/webllm-app-config';
-import { PERSON1_MODEL_ID } from '../../src/shared/constants';
+import { createModelRecord, createAegisModelRecord, createAegisWebLLMConfig, createWebLLMConfig } from '../../src/model/webllm-app-config';
+import { WEBLLM_MODEL_IDS, PERSON1_MODEL_ID } from '../../src/shared/constants';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -30,4 +30,32 @@ test('uses IndexedDB for persistent model-weight caching', () => {
 
   expect(config.cacheBackend).toBe('indexeddb');
   expect(config.model_list).toHaveLength(1);
+});
+
+test('builds a per-model record for every supported model id', () => {
+  vi.stubGlobal('location', {
+    href: 'chrome-extension://extension-id/assets/inference.worker.js',
+  });
+
+  for (const modelId of WEBLLM_MODEL_IDS) {
+    const record = createModelRecord(modelId);
+    expect(record.model_id).toBe(modelId);
+    expect(record.model_lib).toMatch(/^chrome-extension:\/\/extension-id\/models\/[^/]+\.wasm$/);
+    expect(record.model_lib).not.toContain('undefined');
+    expect(record.model).toMatch(/^https:\/\/huggingface\.co\/mlc-ai\//);
+    expect(record.vram_required_MB).toBeGreaterThan(0);
+  }
+});
+
+test('createWebLLMConfig targets a single named model', () => {
+  vi.stubGlobal('location', {
+    href: 'chrome-extension://extension-id/assets/inference.worker.js',
+  });
+
+  const config = createWebLLMConfig('Qwen3-0.6B-q4f16_1-MLC');
+
+  expect(config.cacheBackend).toBe('indexeddb');
+  expect(config.model_list).toHaveLength(1);
+  expect(config.model_list[0]?.model_id).toBe('Qwen3-0.6B-q4f16_1-MLC');
+  expect(config.model_list[0]?.model_lib).toContain('Qwen3-0.6B-q4f16_1_cs1k-webgpu.wasm');
 });

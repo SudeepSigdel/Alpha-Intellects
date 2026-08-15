@@ -168,3 +168,37 @@ A real extension bundle and Chrome loading instructions will be added when the M
 ## License
 
 No license has been selected yet. Until the team adds one, normal copyright restrictions apply.
+
+## Test the local model with any query
+
+Use the command-line model tester to send an arbitrary query to the local Transformers/ONNX runtime and print the response plus model-loading and inference times:
+
+```bash
+npm run test:model -- --query "What is zero-trust security?"
+```
+
+You can also pass the query positionally or run without a query to use the interactive prompt:
+
+```bash
+npm run test:model -- "Return a JSON object with a status field"
+npm run test:model
+```
+
+Save the complete result to a JSON file:
+
+```bash
+npm run test:model -- \
+  --query "Explain the purpose of AegisWeb in three bullet points" \
+  --max-tokens 200 \
+  --output output/model-result.json
+```
+
+The default model alias is the extension's `Qwen3-4B-q4f16_1-MLC`; for command-line execution it uses the compatible `onnx-community/Qwen3-4B-ONNX` repository. This model is large and the first run downloads its files. For a quicker, smaller smoke test, select Qwen2.5 0.5B explicitly:
+
+```bash
+npm run test:model -- \
+  --model onnx-community/Qwen2.5-0.5B-Instruct \
+  --query "Return only the number 4"
+```
+
+Run `npm run test:model -- --help` to see context, device, temperature, token-limit, JSON, local-path, and environment-variable options. Model inference remains local after the selected model files have been downloaded and cached.

@@ -4,6 +4,7 @@ import type { OffscreenInferenceHost } from '../../src/offscreen/offscreen';
 import type { InferenceResponseMessage, InferenceRequestInput } from '../../src/contracts/message-schema';
 import type { DOMSnapshot } from '../../src/contracts/dom-schema';
 import { ModelError } from '../../src/model/errors';
+import { PERSON1_MODEL_ID } from '../../src/shared/constants';
 
 const snapshot: DOMSnapshot = {
   snapshotId: 's1',
@@ -95,9 +96,9 @@ describe('WebLLMModel adapter', () => {
 
     const outcome = await model.prepare('prepare-1').catch((error: unknown) => error);
 
-    expect(firstHost.prepareModel).toHaveBeenCalledWith('prepare-1');
+    expect(firstHost.prepareModel).toHaveBeenCalledWith('prepare-1', PERSON1_MODEL_ID);
     expect(firstHost.dispose).toHaveBeenCalledOnce();
-    expect(secondHost.prepareModel).toHaveBeenCalledWith('prepare-1-fresh-worker-retry');
+    expect(secondHost.prepareModel).toHaveBeenCalledWith('prepare-1-fresh-worker-retry', PERSON1_MODEL_ID);
     expect(outcome).toBeInstanceOf(ModelError);
     expect((outcome as Error).message).toContain('Out of memory while allocating buffers.');
     expect((outcome as Error).cause).toBeInstanceOf(Error);

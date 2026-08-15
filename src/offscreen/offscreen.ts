@@ -19,6 +19,7 @@ import {
   createInferenceRequestMessage,
   createModelPrepareRequestMessage,
   createModelStatusRequestMessage,
+  createModelUnloadMessage,
   isInferenceCancelMessage,
   isInferenceErrorMessage,
   isInferenceProgressMessage,
@@ -39,8 +40,9 @@ export interface OffscreenInferenceHostOptions {
 
 export interface OffscreenInferenceHost {
   requestInference: (request: InferenceRequestInput) => Promise<InferenceResponseMessage>;
-  getModelStatus?: (requestId: string) => Promise<ModelStatusResponseMessage>;
-  prepareModel?: (requestId: string) => Promise<ModelReadyMessage>;
+  getModelStatus?: (requestId: string, modelId: string) => Promise<ModelStatusResponseMessage>;
+  prepareModel?: (requestId: string, modelId: string) => Promise<ModelReadyMessage>;
+  unloadModel?: (requestId: string, modelId: string) => Promise<ModelReadyMessage>;
   cancelInference: (requestId: string, reason?: string) => void;
   dispose: () => void;
   getWorker: () => WorkerLike;
@@ -137,16 +139,22 @@ export function createOffscreenInferenceHost(
         worker.postMessage(requestMessage);
       });
     },
-    getModelStatus(requestId: string): Promise<ModelStatusResponseMessage> {
+    getModelStatus(requestId: string, modelId: string): Promise<ModelStatusResponseMessage> {
       return new Promise<ModelStatusResponseMessage>((resolve, reject) => {
         pendingRequests.set(requestId, { resolve: resolve as (value: InferenceResponseMessage | ModelStatusResponseMessage | ModelReadyMessage) => void, reject });
-        worker.postMessage(createModelStatusRequestMessage(requestId));
+        worker.postMessage(createModelStatusRequestMessage(requestId, modelId));
       });
     },
-    prepareModel(requestId: string): Promise<ModelReadyMessage> {
+    prepareModel(requestId: string, modelId: string): Promise<ModelReadyMessage> {
       return new Promise<ModelReadyMessage>((resolve, reject) => {
         pendingRequests.set(requestId, { resolve: resolve as (value: InferenceResponseMessage | ModelStatusResponseMessage | ModelReadyMessage) => void, reject });
-        worker.postMessage(createModelPrepareRequestMessage(requestId));
+        worker.postMessage(createModelPrepareRequestMessage(requestId, modelId));
+      });
+    },
+    unloadModel(requestId: string, modelId: string): Promise<ModelReadyMessage> {
+      return new Promise<ModelReadyMessage>((resolve, reject) => {
+        pendingRequests.set(requestId, { resolve: resolve as (value: InferenceResponseMessage | ModelStatusResponseMessage | ModelReadyMessage) => void, reject });
+        worker.postMessage(createModelUnloadMessage(requestId, modelId));
       });
     },
     cancelInference(requestId: string, reason?: string): void {
