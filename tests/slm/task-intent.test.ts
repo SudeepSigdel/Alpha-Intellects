@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DOMSnapshot } from '../../src/contracts/dom-schema';
 import { parsePromptTaskIntent, validatePromptTaskIntent } from '../../src/contracts/task-intent-schema';
 import { buildTaskIntentPrompt } from '../../src/model/task-intent-prompt';
-import { analyzePromptTask } from '../../src/slm/task-intent';
+import { analyzePromptTask, reconcileTaskIntent } from '../../src/slm/task-intent';
 import { guardPromptTaskIntent } from '../../src/slm/task-intent-policy';
 import { derivePromptTaskContext } from '../../src/slm/prompt-task-context';
 
@@ -92,6 +92,14 @@ describe('prompt task context', () => {
     expect(guarded.kind).toBe('EMAIL');
   });
 
+  it('removes model-invented submit authorization when the user did not request submission', () => {
+    const guarded = guardPromptTaskIntent('Fill age with 44', {
+      kind: 'FORM', recipients: '', subject: '', message: '',
+      fields: [{ field: 'age', value: '44' }], submit: true, reason: 'Form task.',
+    });
+    expect(guarded).toMatchObject({ kind: 'FORM', submit: false });
+  });
+
   it('allows synthetic ordinary form values when example data is explicitly requested', () => {
     const guarded = guardPromptTaskIntent('Fill this form with example data', {
       kind: 'FORM',
@@ -176,20 +184,88 @@ describe('prompt task context', () => {
       elements: [{ id: 'e1', tag: 'input', label: 'Email', name: 'email', type: 'email' }],
     };
     const extractDOMSnapshot = vi.fn(async () => formSnapshot);
+    const inferTaskIntent = vi.fn(async () => ({
+      kind: 'FORM' as const,
+      recipients: '',
+      subject: '',
+      message: '',
+      fields: [{ field: 'Email', value: 'person@example.com' }],
+      submit: false,
+      reason: 'Mapped the requested value to the live Email field.',
+    }));
     const analysis = await analyzePromptTask(
       'Fill email with person@example.com',
       { extractDOMSnapshot },
+      { inferTaskIntent },
     );
 
     expect(extractDOMSnapshot).toHaveBeenCalledTimes(1);
+    expect(inferTaskIntent).toHaveBeenCalledTimes(1);
     expect(analysis.request).toMatchObject({
       goal: 'Fill email with person@example.com',
       snapshot: formSnapshot,
       responseKind: 'task_intent',
       prompt: expect.stringContaining('Current semantic DOM:'),
     });
-    expect(analysis.source).toBe('deterministic');
+    expect(analysis.source).toBe('slm');
     expect(analysis.intent.fields).toEqual([{ field: 'Email', value: 'person@example.com' }]);
+  });
+});
+
+describe('SLM-first DOM-grounded refinement', () => {
+  const ageSnapshot: DOMSnapshot = {
+    snapshotId: 's-age',
+    url: 'https://example.test/form',
+    title: 'Age form',
+    elements: [{ id: 'e1', tag: 'input', label: 'age', type: 'number' }],
+  };
+
+  it('repairs a small-model instruction-fragment value before execution', () => {
+    const refined = reconcileTaskIntent('fill out the age field with age 44', ageSnapshot, {
+      kind: 'FORM',
+      recipients: '',
+      subject: '',
+      message: '',
+      fields: [{ field: 'age', value: 'field with age 44' }],
+      submit: false,
+      reason: 'Form task.',
+    });
+
+    expect(refined.fields).toEqual([{ field: 'age', value: '44' }]);
+  });
+
+  it('sends the DOM-grounded refinement prompt to the SLM before using its result', async () => {
+    const inferTaskIntent = vi.fn(async (request) => {
+      expect(request.prompt).toContain('fill out the age field with age 44');
+      expect(request.prompt).toContain('[e1]');
+      expect(request.prompt).toContain('label=age');
+      return {
+        kind: 'FORM' as const, recipients: '', subject: '', message: '',
+        fields: [{ field: 'age', value: '44' }], submit: false, reason: 'Mapped age.',
+      };
+    });
+    const analysis = await analyzePromptTask(
+      'fill out the age field with age 44',
+      { extractDOMSnapshot: vi.fn(async () => ageSnapshot) },
+      { inferTaskIntent },
+    );
+
+    expect(inferTaskIntent).toHaveBeenCalledOnce();
+    expect(analysis.source).toBe('slm');
+    expect(analysis.intent.fields).toEqual([{ field: 'age', value: '44' }]);
+    expect(analysis.prompt).toContain('Prompt sent to the local SLM:');
+  });
+
+  it('uses an explicit safe fallback only when SLM inference fails', async () => {
+    const analysis = await analyzePromptTask(
+      'fill out the age field with age 44',
+      { extractDOMSnapshot: vi.fn(async () => ageSnapshot) },
+      { inferTaskIntent: vi.fn(async () => { throw new Error('WebGPU unavailable'); }) },
+    );
+
+    expect(analysis.source).toBe('deterministic-fallback');
+    expect(analysis.intent.fields).toEqual([{ field: 'age', value: '44' }]);
+    expect(analysis.prompt).toContain('SLM failure: WebGPU unavailable');
   });
 });
 

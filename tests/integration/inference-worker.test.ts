@@ -15,6 +15,7 @@ import type {
 import { ALLOWED_ACTIONS } from '../../src/contracts/action-schema';
 import { MODEL_ACTION_JSON_SCHEMA_STRING } from '../../src/model/action-json-schema';
 import { TASK_INTENT_JSON_SCHEMA_STRING } from '../../src/model/task-intent-json-schema';
+import { BROWSER_TASK_PLAN_JSON_SCHEMA_STRING, GENERATED_FIELD_CONTENT_JSON_SCHEMA_STRING } from '../../src/model/browser-task-plan-json-schema';
 import {
   buildInferencePrompt,
   calculateTokensPerSecond,
@@ -611,4 +612,41 @@ describe('Person 1 inference slice', () => {
       workerFactory: () => new FakeWorker() as unknown as Worker,
     })).not.toThrow();
   });
+
+  it('uses the task-plan grammar and returns a DOM-grounded browser task plan', async () => {
+    enableWebGPU();
+    const createCompletion = vi.fn(async (completionRequest: ChatCompletionRequest) => {
+      expect(completionRequest.response_format).toEqual({ type: 'json_object', schema: BROWSER_TASK_PLAN_JSON_SCHEMA_STRING });
+      return { choices: [{ message: { content: JSON.stringify({
+        pageMode: 'CONTACT_FORM',
+        steps: [{ operation: 'GENERATE_AND_TYPE', targetField: 'Message', instruction: 'Write an invitation.' }],
+        commit: 'SUBMIT', unresolved: [], reason: 'Contact form task.',
+      }) } }] };
+    });
+    const runtime = createInferenceWorkerRuntime({
+      createEngine: vi.fn(async () => ({ chat: { completions: { create: createCompletion } }, interruptGenerate: vi.fn(), unload: vi.fn() })) as unknown as typeof CreateMLCEngine,
+    });
+    const response = await runtime.handleRequest({ ...request, responseKind: 'task_plan', prompt: 'TASK PLAN PROMPT' });
+    expect(response.type).toBe(INFERENCE_MESSAGE_TYPES.RESPONSE);
+    if (response.type !== INFERENCE_MESSAGE_TYPES.RESPONSE) throw new Error('Expected response.');
+    expect(response.responseKind).toBe('task_plan');
+    expect(response.taskPlan).toMatchObject({ pageMode: 'CONTACT_FORM', commit: 'SUBMIT' });
+  });
+
+  it('uses the generated-content grammar and returns only final field text', async () => {
+    enableWebGPU();
+    const createCompletion = vi.fn(async (completionRequest: ChatCompletionRequest) => {
+      expect(completionRequest.response_format).toEqual({ type: 'json_object', schema: GENERATED_FIELD_CONTENT_JSON_SCHEMA_STRING });
+      return { choices: [{ message: { content: JSON.stringify({ text: 'You are warmly invited.' }) } }] };
+    });
+    const runtime = createInferenceWorkerRuntime({
+      createEngine: vi.fn(async () => ({ chat: { completions: { create: createCompletion } }, interruptGenerate: vi.fn(), unload: vi.fn() })) as unknown as typeof CreateMLCEngine,
+    });
+    const response = await runtime.handleRequest({ ...request, responseKind: 'generated_content', prompt: 'GENERATE FIELD CONTENT' });
+    expect(response.type).toBe(INFERENCE_MESSAGE_TYPES.RESPONSE);
+    if (response.type !== INFERENCE_MESSAGE_TYPES.RESPONSE) throw new Error('Expected response.');
+    expect(response.responseKind).toBe('generated_content');
+    expect(response.generatedContent).toEqual({ text: 'You are warmly invited.' });
+  });
+
 });

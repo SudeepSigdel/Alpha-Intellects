@@ -51,8 +51,29 @@ export function buildAuthorizationTargets(snapshot: DOMSnapshot): readonly Secur
   return snapshot.elements.map(toSecurityTarget);
 }
 
+export type ProposalExecutionEventStage =
+  | 'ACTION_VALIDATED'
+  | 'ACTION_REJECTED'
+  | 'AUTHORIZATION_ALLOWED'
+  | 'AUTHORIZATION_DENIED'
+  | 'EXECUTION_STARTED'
+  | 'EXECUTION_SUCCEEDED'
+  | 'EXECUTION_FAILED';
+
+export interface ProposalExecutionEvent {
+  stage: ProposalExecutionEventStage;
+  actionType: ActionProposal['type'];
+  targetId?: string;
+  reasonCode?: string;
+}
+
 export interface ProposalExecutionOptions {
   confirmFormSubmission?: boolean;
+  onEvent?: (event: ProposalExecutionEvent) => void;
+}
+
+function emitExecutionEvent(options: ProposalExecutionOptions, event: ProposalExecutionEvent): void {
+  try { options.onEvent?.(event); } catch { /* Tracing cannot affect execution. */ }
 }
 
 export async function executeProposalSafely(
@@ -66,14 +87,20 @@ export async function executeProposalSafely(
     const targetDescription = [target?.text, target?.label, target?.ariaLabel].filter(Boolean).join(' ');
     const goalRequestsCommit = /\b(submit|send|confirm|purchase|buy|pay|place order)\b/i.test(plan.request.goal);
     if (/\b(submit|send|confirm|purchase|buy|pay|place order)\b/i.test(targetDescription) && !goalRequestsCommit) {
+      emitExecutionEvent(options, { stage: 'ACTION_REJECTED', actionType: proposal.type, targetId: proposal.targetId, reasonCode: 'EXPLICIT_CONFIRMATION_REQUIRED' });
       return { allowed: false, reasonCode: 'EXPLICIT_CONFIRMATION_REQUIRED' };
     }
   }
 
   const validation = validateAction(proposal);
   if (!validation.ok) {
+    emitExecutionEvent(options, { stage: 'ACTION_REJECTED', actionType: proposal.type, reasonCode: validation.reasonCode });
     return { allowed: false, reasonCode: validation.reasonCode };
   }
+  emitExecutionEvent(options, {
+    stage: 'ACTION_VALIDATED', actionType: validation.action.type,
+    ...('targetId' in validation.action ? { targetId: validation.action.targetId } : {}),
+  });
 
   const decision = authorizeAction(
     validation.action,
@@ -85,8 +112,22 @@ export async function executeProposalSafely(
   );
 
   if (!decision.allowed) {
+    emitExecutionEvent(options, {
+      stage: 'AUTHORIZATION_DENIED', actionType: validation.action.type,
+      ...('targetId' in validation.action ? { targetId: validation.action.targetId } : {}),
+      reasonCode: decision.reasonCode,
+    });
     return { allowed: false, reasonCode: decision.reasonCode };
   }
+  emitExecutionEvent(options, {
+    stage: 'AUTHORIZATION_ALLOWED', actionType: decision.action.type,
+    ...('targetId' in decision.action ? { targetId: decision.action.targetId } : {}),
+    reasonCode: decision.reasonCode,
+  });
+  emitExecutionEvent(options, {
+    stage: 'EXECUTION_STARTED', actionType: decision.action.type,
+    ...('targetId' in decision.action ? { targetId: decision.action.targetId } : {}),
+  });
 
   let result: BrowserActionResult;
   switch (decision.action.type) {
@@ -109,6 +150,12 @@ export async function executeProposalSafely(
       break;
   }
 
+  emitExecutionEvent(options, {
+    stage: result.success ? 'EXECUTION_SUCCEEDED' : 'EXECUTION_FAILED',
+    actionType: decision.action.type,
+    ...('targetId' in decision.action ? { targetId: decision.action.targetId } : {}),
+    reasonCode: result.success ? 'ALLOWED' : result.error,
+  });
   return {
     allowed: result.success,
     reasonCode: result.success ? 'ALLOWED' : result.error,

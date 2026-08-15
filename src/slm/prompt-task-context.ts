@@ -113,9 +113,16 @@ function extractExplicitValue(goal: string, element: DOMElement, allAliases: rea
     const boundary = nextLabels
       ? `(?=\\s*(?:(?:,|;)\\s*|\\band\\b\\s+|then\\s+)?(?:${nextLabels})\\b|$)`
       : '(?=\\s*(?:,|;)|$)';
-    const pattern = new RegExp(`\\b${escaped}\\b\\s*(?:=|:|is\\b|with\\b|as\\b|to\\b)?\\s*["']?(.+?)["']?${boundary}`, 'i');
+    const pattern = new RegExp(`\\b${escaped}\\b(?:\\s+(?:field|input|box|question))?\\s*(?:=|:|is\\b|with\\b|as\\b|to\\b)?\\s*["']?(.+?)["']?${boundary}`, 'i');
     const match = goal.match(pattern);
-    const value = match?.[1] ? cleanExtractedValue(match[1]) : '';
+    let value = match?.[1] ? cleanExtractedValue(match[1]) : '';
+    // Natural instructions commonly repeat the label after a connector, for
+    // example “fill the age field with age 44”. The repeated label describes
+    // the target and is not part of the value.
+    if (value) {
+      const repeatedAlias = new RegExp(`^${escaped}\\b\\s*(?:=|:|is\\b|with\\b|as\\b|to\\b)?\\s*`, 'i');
+      value = cleanExtractedValue(value.replace(repeatedAlias, ''));
+    }
     if (value) return value;
   }
   return null;
@@ -210,7 +217,7 @@ export function derivePromptTaskContext(goal: string, snapshot: DOMSnapshot): Pr
     };
   }
 
-  const formTask = /\b(?:fill|complete|populate|enter|answer|update)\b/i.test(goal)
+  const formTask = /\b(?:fill|complete|populate|enter|answer|update|put|set|type)\b/i.test(goal)
     && (/\bform\b/i.test(goal) || snapshot.elements.some(isEditableControl));
   if (formTask) {
     const fields = deriveFormFields(goal, snapshot);

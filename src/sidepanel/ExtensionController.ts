@@ -21,7 +21,46 @@ const NO_RESPONSE_MESSAGE =
 
 type TabId = number;
 
+export interface ActivePageInfo {
+  tabId: number;
+  url: string;
+  title: string;
+}
+
 export class ExtensionController {
+  private boundTabId: TabId | null = null;
+
+  /**
+   * Pins this controller instance to the regular HTTP(S) tab that is active
+   * when a run starts. Every subsequent snapshot and action in that run uses
+   * the same tab, even if browser focus changes while the workflow is running.
+   */
+  async bindToActivePage(): Promise<ActivePageInfo> {
+    const tab = await this.findActiveTab();
+    const tabId = tab.id;
+    if (typeof tabId !== 'number') {
+      throw new Error('No active webpage was found. Focus the webpage you want AegisWeb to control and try again.');
+    }
+
+    const url = typeof tab.url === 'string' ? tab.url : '';
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new Error('The active tab does not expose a valid webpage URL. Focus a regular HTTP or HTTPS webpage and try again.');
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error(`AegisWeb cannot control ${parsed.protocol} pages. Focus a regular HTTP or HTTPS webpage and try again.`);
+    }
+
+    this.boundTabId = tabId;
+    return {
+      tabId,
+      url: parsed.href,
+      title: typeof tab.title === 'string' ? tab.title : '',
+    };
+  }
+
   async navigate(value: string): Promise<BrowserActionResult> {
     const url = this.readTrimmedString(value);
     if (!url) {
@@ -290,6 +329,10 @@ export class ExtensionController {
       return 'Recipient address was not committed by the mail composer';
     }
 
+    if (reason === 'value-not-retained') {
+      return 'The page did not retain the complete typed value';
+    }
+
     if (reason === 'send-not-confirmed') {
       return 'Send was clicked but the mail composer did not confirm completion';
     }
@@ -301,26 +344,27 @@ export class ExtensionController {
     return `${action} action failed in the page context`;
   }
 
-  private async getActiveTabId(): Promise<TabId> {
+  private async findActiveTab(): Promise<chrome.tabs.Tab> {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
 
-    // The side panel has its own window context, so the active tab of the
-    // side panel window may not be the webpage the user is looking at.
-    // Fall back to the last focused window when the side panel window is focused.
+    // The side panel has its own extension context. Fall back to Chrome's last
+    // focused browser window if the current window query has no webpage tab.
     if (tabs.length === 0 || typeof tabs[0]?.id !== 'number') {
       const fallback = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      const fallbackTabId = fallback[0]?.id;
-      if (typeof fallbackTabId === 'number') {
-        return fallbackTabId;
-      }
+      if (fallback[0] && typeof fallback[0].id === 'number') return fallback[0];
     }
 
-    const tabId = tabs[0]?.id;
-    if (typeof tabId !== 'number') {
+    const tab = tabs[0];
+    if (!tab || typeof tab.id !== 'number') {
       throw new Error('No active tab found. Focus a regular webpage in the browser window.');
     }
+    return tab;
+  }
 
-    return tabId;
+  private async getActiveTabId(): Promise<TabId> {
+    if (this.boundTabId !== null) return this.boundTabId;
+    const tab = await this.findActiveTab();
+    return tab.id!;
   }
 
   private async updateTab(tabId: TabId, updateProperties: chrome.tabs.UpdateProperties): Promise<void> {

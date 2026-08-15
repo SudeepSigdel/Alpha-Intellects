@@ -245,6 +245,37 @@ export function resolveSuppliedFormField(
   };
 }
 
+/**
+ * Verifies that an editable control retained the complete supplied value without
+ * exposing that value in the semantic DOM snapshot. `valueLength` catches the
+ * common partial-write/reversion case that a boolean `hasValue` cannot detect.
+ */
+export function isSuppliedFormFieldRetained(
+  snapshot: DOMSnapshot,
+  field: SuppliedFormField,
+): boolean {
+  const resolution = resolveSuppliedFormField(snapshot, field, 0);
+  if (resolution.status === 'satisfied') return true;
+  if (!resolution.targetId) return false;
+  const element = snapshot.elements.find((candidate) => candidate.id === resolution.targetId);
+  if (!element) return false;
+
+  const type = element.type?.toLowerCase() ?? element.role?.toLowerCase();
+  if (type === 'checkbox' || type === 'radio') {
+    return element.checked === /^(?:true|yes|on|checked|1)$/i.test(field.value);
+  }
+  if (element.tag === 'select' || element.role === 'listbox' || element.role === 'combobox') {
+    return element.options?.some((option) => option.selected
+      && [option.value, option.text].some((value) => normalize(value) === normalize(field.value))) === true;
+  }
+
+  if (typeof element.valueLength === 'number') {
+    const expectedLength = element.type === 'contenteditable' ? field.value.trim().length : field.value.length;
+    return element.hasValue === true && element.valueLength === expectedLength;
+  }
+  return element.hasValue === true;
+}
+
 export function resolveNextSuppliedFormField(
   snapshot: DOMSnapshot,
   fields: readonly SuppliedFormField[],

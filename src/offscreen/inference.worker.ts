@@ -15,6 +15,7 @@ import type {
 } from '../contracts/message-schema';
 import { MODEL_ACTION_JSON_SCHEMA_STRING } from '../model/action-json-schema';
 import { TASK_INTENT_JSON_SCHEMA_STRING } from '../model/task-intent-json-schema';
+import { BROWSER_TASK_PLAN_JSON_SCHEMA_STRING, GENERATED_FIELD_CONTENT_JSON_SCHEMA_STRING } from '../model/browser-task-plan-json-schema';
 import { createAegisWebLLMConfig } from '../model/webllm-app-config';
 import { DEFAULT_INFERENCE_MAX_TOKENS, INFERENCE_MESSAGE_TYPES, PERSON1_MODEL_ID } from '../shared/constants';
 import {
@@ -37,6 +38,8 @@ import {
   isModelStatusRequestMessage,
   parseProposedAction,
   parseProposedTaskIntent,
+  parseProposedTaskPlan,
+  parseProposedGeneratedContent,
   serializeInferenceMessage,
 } from './inference-shared';
 
@@ -238,9 +241,13 @@ async function executeInferenceRequest(
     createInferenceProgressMessage(
       request.requestId,
       'generating',
-      request.responseKind === 'task_intent'
-        ? 'Generating structured task context.'
-        : 'Generating a structured action proposal.',
+      request.responseKind === 'task_plan'
+        ? 'Generating a DOM-grounded task plan.'
+        : request.responseKind === 'generated_content'
+          ? 'Generating final field content.'
+          : request.responseKind === 'task_intent'
+            ? 'Generating structured task context.'
+            : 'Generating a structured action proposal.',
       now() - requestStartMs,
       0.5,
       PERSON1_MODEL_ID,
@@ -260,12 +267,16 @@ async function executeInferenceRequest(
         },
       ],
       temperature: 0.2,
-      max_tokens: request.responseKind === 'task_intent' ? 512 : DEFAULT_INFERENCE_MAX_TOKENS,
+      max_tokens: request.responseKind === 'task_plan' ? 768 : request.responseKind === 'task_intent' ? 512 : request.responseKind === 'generated_content' ? 512 : DEFAULT_INFERENCE_MAX_TOKENS,
       response_format: {
         type: 'json_object',
-        schema: request.responseKind === 'task_intent'
-          ? TASK_INTENT_JSON_SCHEMA_STRING
-          : MODEL_ACTION_JSON_SCHEMA_STRING,
+        schema: request.responseKind === 'task_plan'
+          ? BROWSER_TASK_PLAN_JSON_SCHEMA_STRING
+          : request.responseKind === 'generated_content'
+            ? GENERATED_FIELD_CONTENT_JSON_SCHEMA_STRING
+            : request.responseKind === 'task_intent'
+              ? TASK_INTENT_JSON_SCHEMA_STRING
+              : MODEL_ACTION_JSON_SCHEMA_STRING,
       },
       extra_body: {
         enable_latency_breakdown: true,
@@ -293,9 +304,13 @@ async function executeInferenceRequest(
       throw new MalformedModelOutputError('Model output was empty.');
     }
 
-    const structuredResult = request.responseKind === 'task_intent'
-      ? parseProposedTaskIntent(rawOutput)
-      : parseProposedAction(rawOutput);
+    const structuredResult = request.responseKind === 'task_plan'
+      ? parseProposedTaskPlan(rawOutput)
+      : request.responseKind === 'generated_content'
+        ? parseProposedGeneratedContent(rawOutput)
+        : request.responseKind === 'task_intent'
+          ? parseProposedTaskIntent(rawOutput)
+          : parseProposedAction(rawOutput);
     const inferenceMs = now() - requestStartMs;
     const metrics = toInferenceMetrics(completion, inferenceMs);
 

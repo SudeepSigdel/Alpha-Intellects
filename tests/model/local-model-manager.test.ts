@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { LocalModelManager } from '../../src/model/local-model-manager';
+import type { InferenceProgressMessage } from '../../src/contracts/message-schema';
 import type WebLLMModel from '../../src/model/WebLLMModel';
 
 function createModelMock(cached: boolean) {
@@ -93,4 +94,21 @@ test('restores ready state when task-context inference fails after initializatio
     status: 'ready',
     progress: 1,
   });
+});
+
+
+test('forwards every inference progress phase to active subscribers', () => {
+  vi.stubGlobal('navigator', { gpu: {} });
+  const manager = new LocalModelManager(createModelMock(true));
+  const listener = vi.fn();
+  const unsubscribe = manager.subscribeInferenceProgress(listener);
+  const progress: InferenceProgressMessage = {
+    type: 'inference/progress', requestId: 'request-1', phase: 'generating', text: 'Generating.', timeElapsed: 12,
+  };
+
+  (manager as unknown as { handleProgress(message: InferenceProgressMessage): void }).handleProgress(progress);
+  expect(listener).toHaveBeenCalledWith(progress);
+  unsubscribe();
+  (manager as unknown as { handleProgress(message: InferenceProgressMessage): void }).handleProgress({ ...progress, phase: 'complete' });
+  expect(listener).toHaveBeenCalledTimes(1);
 });

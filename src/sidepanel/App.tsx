@@ -1,6 +1,6 @@
 import React from 'react';
 
-type ActionStatus = 'PROPOSED' | 'APPROVED' | 'BLOCKED';
+type ActionStatus = 'PROPOSED' | 'APPROVED' | 'PARTIAL' | 'BLOCKED';
 
 type Capability = string;
 
@@ -30,6 +30,10 @@ const STATUS_STYLES: Record<ActionStatus, { badge: string; dot: string }> = {
     badge: 'bg-emerald-400/10 text-emerald-300 ring-emerald-400/30',
     dot: 'bg-emerald-400',
   },
+  PARTIAL: {
+    badge: 'bg-sky-400/10 text-sky-300 ring-sky-400/30',
+    dot: 'bg-sky-400',
+  },
   BLOCKED: {
     badge: 'bg-red-400/10 text-red-300 ring-red-400/30',
     dot: 'bg-red-400',
@@ -45,13 +49,39 @@ function StatusDot({ color }: { color: string }) {
   );
 }
 
+function modelRecoveryHint(error?: string): string | null {
+  if (!error) return null;
+  const normalized = error.toLocaleLowerCase();
+  if (normalized.includes('webgpu') || normalized.includes('gpu adapter')) {
+    return 'Enable Chrome hardware acceleration, restart Chrome, and confirm WebGPU is enabled on chrome://gpu.';
+  }
+  if (/out of memory|device lost|allocation|insufficient memory|oom/.test(normalized)) {
+    return 'Close GPU-heavy tabs, restart Chrome, and use the high-performance/discrete GPU if available. The model needs about 945 MB of GPU memory.';
+  }
+  if (/fetch|network|http\s+\d|huggingface|failed to load resource/.test(normalized)) {
+    return 'Check internet access to Hugging Face, temporarily disable network blockers/VPN rules, and retry the model download.';
+  }
+  if (/indexeddb|cache|integrity|corrupt/.test(normalized)) {
+    return 'The cached model may be incomplete. Clear the extension’s IndexedDB/site data, reload the unpacked extension, and download the model again.';
+  }
+  return 'Reload the unpacked extension and retry once. The console error now includes the exact redacted worker/model cause instead of [object Object].';
+}
+
 function App() {
   const [goal, setGoal] = useState('');
-  const [url, setUrl] = useState('');
-  const { entries, prompt, busy, modelState, setupModel, run, clear } = useAgentActions();
+  const { entries, prompt, promptDetails, planSource, flow, busy, modelState, setupModel, run, clear } = useAgentActions();
   const modelBusy = modelState.status === 'checking' || modelState.status === 'downloading' || modelState.status === 'initializing';
   const modelReady = modelState.status === 'ready';
-  const canRun = !busy && goal.trim().length > 0;
+  const recoveryHint = modelRecoveryHint(modelState.error);
+  const canRun = modelReady && !busy && goal.trim().length > 0;
+  const flowSteps = [
+    ['Observe', ['observing']],
+    ['SLM plan', ['planning']],
+    ['Generate', ['generating']],
+    ['Execute', ['executing']],
+    ['Verify', ['verifying', 'committing']],
+    ['Finish', ['completed', 'partial', 'blocked']],
+  ] as const;
 
   return (
     <div className="flex min-h-full flex-col bg-zinc-950 text-zinc-100">
@@ -86,6 +116,7 @@ function App() {
             </span>
           </div>
           <p className="mt-3 text-xs text-zinc-400">{modelState.error ?? modelState.message}</p>
+          {recoveryHint ? <p className="mt-2 text-[11px] leading-4 text-amber-300/80">Recovery: {recoveryHint}</p> : null}
           {modelBusy ? (
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-zinc-800">
               <div
@@ -108,17 +139,15 @@ function App() {
         </section>
 
         <section className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
-          <label htmlFor="website-url" className="text-sm font-medium text-zinc-200">
-            Website URL <span className="font-normal text-zinc-500">(optional; it can also be included in the prompt)</span>
-          </label>
-          <input
-            id="website-url"
-            type="url"
-            placeholder="https://example.com/form"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            className="mt-2 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40"
-          />
+          <div className="rounded-md border border-emerald-400/20 bg-emerald-400/5 px-3 py-2.5">
+            <div className="flex items-center gap-2 text-sm font-medium text-emerald-300">
+              <StatusDot color="bg-emerald-400" />
+              Current webpage selected automatically
+            </div>
+            <p className="mt-1 text-xs leading-5 text-zinc-500">
+              AegisWeb uses the active browser tab when you start the task. You do not need to copy or provide its URL.
+            </p>
+          </div>
 
           <label htmlFor="goal" className="mt-3 block text-sm font-medium text-zinc-200">
             Task prompt <span className="font-normal text-zinc-500">(describe the complete task in one instruction)</span>
@@ -131,12 +160,18 @@ function App() {
             className="mt-2 min-h-24 w-full resize-y rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm leading-5 text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40"
           />
           <p className="mt-2 text-xs text-zinc-500">
-            The local SLM analyzes this instruction, reads the current page, creates structured email/form context, and runs the guarded workflow. Include exact personal values, or explicitly ask for sample/generated data. Passwords, payment data, OTPs, secrets, and file uploads are never generated.
+            The active webpage is captured automatically when the run starts. The local workflow reads that page, derives structured email/form context, and executes guarded actions. Include exact values, or explicitly request sample data. Passwords, payment data, OTPs, secrets, and file uploads are never generated.
           </p>
+
+          {!modelReady ? (
+            <p className="mt-2 rounded-md border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-xs text-amber-300">
+              Prepare the local model first. AegisWeb requires the local SLM for planning and for any generated field content.
+            </p>
+          ) : null}
 
           <button
             type="button"
-            onClick={() => void run({ goal, url })}
+            onClick={() => void run({ goal })}
             disabled={!canRun}
             className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-emerald-400 px-3 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/40 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
           >
@@ -144,20 +179,67 @@ function App() {
           </button>
         </section>
 
+        <section className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-medium text-zinc-200">Prompt → SLM → browser flow</h2>
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${
+              flow.stage === 'blocked'
+                ? 'bg-red-400/10 text-red-300 ring-red-400/30'
+                : flow.stage === 'partial'
+                  ? 'bg-sky-400/10 text-sky-300 ring-sky-400/30'
+                  : flow.stage === 'completed'
+                  ? 'bg-emerald-400/10 text-emerald-300 ring-emerald-400/30'
+                  : busy
+                    ? 'bg-sky-400/10 text-sky-300 ring-sky-400/30'
+                    : 'bg-zinc-800 text-zinc-400 ring-zinc-700'
+            }`}>
+              {flow.stage.toUpperCase()}
+            </span>
+          </div>
+          <div className="mt-3 grid grid-cols-6 gap-1">
+            {flowSteps.map(([label, stages], index) => {
+              const active = (stages as readonly string[]).includes(flow.stage);
+              const terminal = flow.stage === 'completed' || flow.stage === 'partial' || flow.stage === 'blocked';
+              return (
+                <div key={label} className="min-w-0 text-center">
+                  <div className={`mx-auto h-1.5 rounded-full ${active ? (flow.stage === 'blocked' ? 'bg-red-400' : flow.stage === 'partial' ? 'bg-sky-400' : 'bg-emerald-400') : terminal && index < 5 ? 'bg-emerald-400/40' : 'bg-zinc-700'}`} />
+                  <span className={`mt-1 block truncate text-[9px] ${active ? 'text-zinc-200' : 'text-zinc-600'}`}>{label}</span>
+                </div>
+              );
+            })}
+          </div>
+          <p className="mt-3 text-xs font-medium text-zinc-200">{flow.label}</p>
+          <p className="mt-1 text-xs leading-5 text-zinc-500">{flow.detail}</p>
+        </section>
+
         {prompt ? (
-          <section className="rounded-lg border border-emerald-400/20 bg-zinc-900 px-4 py-3">
+          <section className={`rounded-lg border bg-zinc-900 px-4 py-3 ${planSource === 'deterministic-fallback' ? 'border-amber-400/20' : 'border-emerald-400/20'}`}>
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-medium text-zinc-200">Task analysis context</h2>
-              <span className="rounded border border-emerald-400/30 bg-emerald-400/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                READY
+              <h2 className="text-sm font-medium text-zinc-200">Agent execution plan</h2>
+              <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                planSource === 'deterministic-fallback'
+                  ? 'border-amber-400/30 bg-amber-400/10 text-amber-300'
+                  : planSource === 'slm-repair'
+                    ? 'border-sky-400/30 bg-sky-400/10 text-sky-300'
+                    : 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300'
+              }`}>
+                {planSource === 'deterministic-fallback' ? 'SAFE RECOVERY' : planSource === 'slm-repair' ? 'SLM REPAIRED' : 'SLM VALIDATED'}
               </span>
             </div>
             <p className="mt-1 text-xs text-zinc-500">
-              Built locally from the instruction, derived structured context, and current semantic DOM.
+              The active page determines the workflow. SLM plans and validated DOM-grounded recovery plans use the same capability gate, browser executor, and fresh-page verification pipeline.
             </p>
             <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border border-zinc-800 bg-zinc-950 p-3 font-mono text-[11px] leading-5 text-zinc-300">
               {prompt}
             </pre>
+            {promptDetails ? (
+              <details className="mt-2 rounded-md border border-zinc-800 bg-zinc-950">
+                <summary className="cursor-pointer px-3 py-2 text-xs text-zinc-400">Developer details: raw SLM prompts and validated plan</summary>
+                <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t border-zinc-800 p-3 font-mono text-[10px] leading-4 text-zinc-500">
+                  {promptDetails}
+                </pre>
+              </details>
+            ) : null}
           </section>
         ) : null}
 

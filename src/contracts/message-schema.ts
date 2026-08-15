@@ -2,6 +2,7 @@ import type { ModelAction } from './action-schema';
 import type { DOMSchema } from './dom-schema';
 import type { TaskContext } from './capability-schema';
 import type { PromptTaskIntent } from './task-intent-schema';
+import type { BrowserTaskPlan, GeneratedFieldContent } from './browser-task-plan-schema';
 
 export type InferenceRequestType = 'inference/request';
 export type InferenceProgressType = 'inference/progress';
@@ -38,7 +39,7 @@ export interface ModelReadyMessage {
   cached: true;
 }
 
-export type InferenceResponseKind = 'action' | 'task_intent';
+export type InferenceResponseKind = 'action' | 'task_intent' | 'task_plan' | 'generated_content';
 
 export interface InferenceRequestMessage {
   type: InferenceRequestType;
@@ -76,6 +77,8 @@ export interface InferenceResponseMessage {
   responseKind?: InferenceResponseKind;
   modelAction?: ModelAction;
   taskIntent?: PromptTaskIntent;
+  taskPlan?: BrowserTaskPlan;
+  generatedContent?: GeneratedFieldContent;
   metrics: InferenceMetrics;
 }
 
@@ -123,5 +126,7 @@ export interface InferenceResult {
   responseKind?: InferenceResponseKind;
   modelAction?: ModelAction;
   taskIntent?: PromptTaskIntent;
+  taskPlan?: BrowserTaskPlan;
+  generatedContent?: GeneratedFieldContent;
   metrics: InferenceMetrics;
 }

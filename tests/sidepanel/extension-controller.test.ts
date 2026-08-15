@@ -294,3 +294,58 @@ test('reports when the compose Send click is not confirmed', async () => {
     error: 'Send was clicked but the compose dialog did not close',
   });
 });
+
+test('binds a run to the currently active webpage without requiring a URL input', async () => {
+  const requests: unknown[] = [];
+  let activeTabId = 21;
+  (globalThis as { chrome: unknown }).chrome = {
+    tabs: {
+      query: async () => [{
+        id: activeTabId,
+        url: activeTabId === 21 ? 'https://example.com/form' : 'https://example.com/other',
+        title: activeTabId === 21 ? 'Registration form' : 'Other page',
+      }],
+    },
+    runtime: {
+      sendMessage: async (request: unknown) => {
+        requests.push(request);
+        return {
+          ok: true,
+          snapshot: {
+            snapshotId: 's-bound',
+            url: 'https://example.com/form',
+            title: 'Registration form',
+            elements: [],
+          },
+        };
+      },
+    },
+  };
+
+  const controller = new ExtensionController();
+  await expect(controller.bindToActivePage()).resolves.toEqual({
+    tabId: 21,
+    url: 'https://example.com/form',
+    title: 'Registration form',
+  });
+
+  // Simulate the user focusing another tab while the run is in progress.
+  activeTabId = 22;
+  await controller.extractDOMSnapshot();
+
+  expect(requests[0]).toMatchObject({ type: 'EXTRACT_DOM', tabId: 21 });
+});
+
+test('rejects browser-internal pages when selecting the current webpage', async () => {
+  (globalThis as { chrome: unknown }).chrome = {
+    tabs: {
+      query: async () => [{ id: 5, url: 'chrome://extensions/', title: 'Extensions' }],
+    },
+    runtime: { sendMessage: async () => undefined },
+  };
+
+  const controller = new ExtensionController();
+  await expect(controller.bindToActivePage()).rejects.toThrow(
+    'AegisWeb cannot control chrome: pages',
+  );
+});

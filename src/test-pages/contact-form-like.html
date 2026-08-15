@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Senior Developer Contact</title></head>
+<body>
+  <main>
+    <h1>Contact Senior Developer</h1>
+    <form id="contact-form">
+      <label>Name <input id="name" name="name" type="text" required placeholder="Your name"></label>
+      <label>Email <input id="email" name="email" type="email" required placeholder="you@example.com"></label>
+      <label>Message <textarea id="message" name="message" required placeholder="Your message"></textarea></label>
+      <button type="submit">Send Message</button>
+    </form>
+    <div id="success" hidden>Message sent successfully</div>
+  </main>
+  <script>
+    document.querySelector('#contact-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!event.currentTarget.checkValidity()) return;
+      event.currentTarget.remove();
+      document.querySelector('#success').hidden = false;
+    });
+  </script>
+</body>
+</html>

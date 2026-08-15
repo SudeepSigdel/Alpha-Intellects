@@ -54,6 +54,7 @@ function formatElement(element: DOMElement): string[] {
   pushField(parts, 'autocomplete', element.autocomplete);
   pushField(parts, 'min', element.min);
   pushField(parts, 'max', element.max);
+  if (typeof element.maxLength === 'number') parts.push(`maxLength=${element.maxLength}`);
 
   if (element.hasValue && element.type !== 'password' && element.type !== 'file') {
     parts.push('filled');

@@ -18,6 +18,7 @@ This directory is the source of truth for AegisWeb architecture, security bounda
 12. [Demo plan](12-demo-plan.md)
 13. [Person 3 security work plan](13-person-3-security-work-plan.md)
 14. [Minimal runnable MVP report](14-minimal-runnable-mvp.md)
+15. [Prompt-to-SLM runtime flow](16-prompt-slm-runtime-flow.md)
 
 ## Architecture Decision Records
 

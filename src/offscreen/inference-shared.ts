@@ -20,13 +20,23 @@ import { buildInferencePrompt as buildActionPrompt } from '../model/action-promp
 import { buildTaskIntentPrompt } from '../model/task-intent-prompt';
 import { parsePromptTaskIntent } from '../contracts/task-intent-schema';
 import type { PromptTaskIntent } from '../contracts/task-intent-schema';
+import { parseBrowserTaskPlan, parseGeneratedFieldContent, type BrowserTaskPlan, type GeneratedFieldContent } from '../contracts/browser-task-plan-schema';
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function buildInferencePrompt(request: InferenceRequestInput): string {
+  if (request.prompt) return request.prompt;
   return request.responseKind === 'task_intent' ? buildTaskIntentPrompt(request) : buildActionPrompt(request);
+}
+
+export function parseProposedTaskPlan(rawModelOutput: string): BrowserTaskPlan {
+  return parseBrowserTaskPlan(rawModelOutput);
+}
+
+export function parseProposedGeneratedContent(rawModelOutput: string): GeneratedFieldContent {
+  return parseGeneratedFieldContent(rawModelOutput);
 }
 
 export function parseProposedTaskIntent(rawModelOutput: string): PromptTaskIntent {
@@ -88,25 +98,20 @@ export function createInferenceRequestMessage(input: InferenceRequestInput): Inf
 
 export function createInferenceResponseMessage(
   requestId: string,
-  result: ModelAction | PromptTaskIntent,
+  result: ModelAction | PromptTaskIntent | BrowserTaskPlan | GeneratedFieldContent,
   metrics: InferenceMetrics,
   responseKind: InferenceRequestInput['responseKind'] = 'action',
 ): InferenceResponseMessage {
-  return responseKind === 'task_intent'
-    ? {
-        type: INFERENCE_MESSAGE_TYPES.RESPONSE,
-        requestId,
-        responseKind,
-        taskIntent: result as PromptTaskIntent,
-        metrics,
-      }
-    : {
-        type: INFERENCE_MESSAGE_TYPES.RESPONSE,
-        requestId,
-        responseKind: 'action',
-        modelAction: result as ModelAction,
-        metrics,
-      };
+  if (responseKind === 'task_intent') {
+    return { type: INFERENCE_MESSAGE_TYPES.RESPONSE, requestId, responseKind, taskIntent: result as PromptTaskIntent, metrics };
+  }
+  if (responseKind === 'task_plan') {
+    return { type: INFERENCE_MESSAGE_TYPES.RESPONSE, requestId, responseKind, taskPlan: result as BrowserTaskPlan, metrics };
+  }
+  if (responseKind === 'generated_content') {
+    return { type: INFERENCE_MESSAGE_TYPES.RESPONSE, requestId, responseKind, generatedContent: result as GeneratedFieldContent, metrics };
+  }
+  return { type: INFERENCE_MESSAGE_TYPES.RESPONSE, requestId, responseKind: 'action', modelAction: result as ModelAction, metrics };
 }
 
 export function createInferenceProgressMessage(
@@ -153,7 +158,7 @@ export function isInferenceRequestMessage(message: unknown): message is Inferenc
     typeof message.goal === 'string' &&
     isObject(message.snapshot) &&
     (message.prompt === undefined || (typeof message.prompt === 'string' && message.prompt.trim().length > 0)) &&
-    (message.responseKind === undefined || message.responseKind === 'action' || message.responseKind === 'task_intent')
+    (message.responseKind === undefined || ['action', 'task_intent', 'task_plan', 'generated_content'].includes(message.responseKind as string))
   );
 }
 
@@ -173,9 +178,9 @@ export function isInferenceResponseMessage(message: unknown): message is Inferen
   if (!isObject(message) || message.type !== INFERENCE_MESSAGE_TYPES.RESPONSE || typeof message.requestId !== 'string') {
     return false;
   }
-  if (message.responseKind === 'task_intent') {
-    return isObject(message.taskIntent);
-  }
+  if (message.responseKind === 'task_intent') return isObject(message.taskIntent);
+  if (message.responseKind === 'task_plan') return isObject(message.taskPlan);
+  if (message.responseKind === 'generated_content') return isObject(message.generatedContent);
   if (message.responseKind === 'action' || message.responseKind === undefined) {
     return isObject(message.modelAction);
   }

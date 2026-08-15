@@ -85,11 +85,8 @@ export function createDeterministicExecutionPlan(
 }
 
 export async function planActions(goal: string, options: PlannerOptions = {}): Promise<PlanningResult> {
-  if (import.meta.env.DEV) console.log('[planner] received goal length:', goal.length);
-
   const normalizedGoal = goal.trim();
   if (!normalizedGoal) {
-    if (import.meta.env.DEV) console.log('[planner] goal is empty, returning no inference prompt');
     return {
       status: 'empty',
       request: null,
@@ -122,15 +119,6 @@ export async function planActions(goal: string, options: PlannerOptions = {}): P
       prompt,
     };
 
-    if (import.meta.env.DEV) {
-      console.log('[planner] prepared inference request:', {
-        requestId: request.requestId,
-        snapshotId: snapshot.snapshotId,
-        elementCount: snapshot.elements.length,
-        promptLength: prompt.length,
-      });
-    }
-
     return {
       status: 'ready',
       request,
@@ -140,8 +128,6 @@ export async function planActions(goal: string, options: PlannerOptions = {}): P
     };
   } catch (error) {
     const domError = error instanceof Error ? error.message : 'Unknown DOM extraction failure';
-    if (import.meta.env.DEV) console.log('[planner] DOM extraction failed; refusing to build a prompt:', domError);
-
     return {
       status: 'blocked',
       request: null,

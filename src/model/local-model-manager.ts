@@ -1,5 +1,6 @@
 import type { InferenceProgressMessage, InferenceRequestInput } from '../contracts/message-schema';
 import type { PromptTaskIntent } from '../contracts/task-intent-schema';
+import type { BrowserTaskPlan, GeneratedFieldContent } from '../contracts/browser-task-plan-schema';
 import { AEGIS_MODEL_VERSION, AEGIS_MODEL_VRAM_MB } from './webllm-app-config';
 import WebLLMModel from './WebLLMModel';
 
@@ -22,6 +23,7 @@ export interface LocalModelState {
 }
 
 type Listener = (state: LocalModelState) => void;
+type ProgressListener = (message: InferenceProgressMessage) => void;
 
 function hasWebGPU(): boolean {
   return typeof navigator !== 'undefined' && navigator.gpu !== undefined;
@@ -45,6 +47,7 @@ function setupRequestId(prefix: string): string {
 
 export class LocalModelManager {
   private readonly listeners = new Set<Listener>();
+  private readonly progressListeners = new Set<ProgressListener>();
   private readonly model: WebLLMModel;
   private initialized = false;
   private preparePromise: Promise<void> | null = null;
@@ -72,6 +75,34 @@ export class LocalModelManager {
 
   getModel(): WebLLMModel {
     return this.model;
+  }
+
+  subscribeInferenceProgress(listener: ProgressListener): () => void {
+    this.progressListeners.add(listener);
+    return () => this.progressListeners.delete(listener);
+  }
+
+
+  private async runPreparedStructured<T>(run: () => Promise<T>): Promise<T> {
+    await this.prepare();
+    try {
+      return await run();
+    } catch (error) {
+      this.update({
+        status: 'ready',
+        progress: 1,
+        message: 'Local model is ready. The previous inference failed without changing the installation.',
+      });
+      throw error;
+    }
+  }
+
+  async inferTaskPlan(request: InferenceRequestInput): Promise<BrowserTaskPlan> {
+    return this.runPreparedStructured(() => this.model.generateTaskPlan(request));
+  }
+
+  async generateFieldContent(request: InferenceRequestInput): Promise<GeneratedFieldContent> {
+    return this.runPreparedStructured(() => this.model.generateFieldContent(request));
   }
 
   async inferTaskIntent(request: InferenceRequestInput): Promise<PromptTaskIntent> {
@@ -163,6 +194,7 @@ export class LocalModelManager {
   }
 
   private handleProgress(message: InferenceProgressMessage): void {
+    for (const listener of this.progressListeners) listener(message);
     if (message.phase !== 'initializing' && message.phase !== 'loading-model') return;
     const progress = typeof message.progress === 'number'
       ? Math.min(1, Math.max(0, message.progress))

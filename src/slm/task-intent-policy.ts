@@ -35,6 +35,15 @@ function allowsGeneratedFormValue(goal: string, field: string): boolean {
   return (generativeInstruction && generativeField) || (syntheticDataRequested && !sensitiveField);
 }
 
+
+function allowsCommit(goal: string, kind: PromptTaskIntent['kind']): boolean {
+  const denied = /\b(?:do not|don['’]t|without|not)\s+(?:send|submit|save|continue|confirm|register|deliver)\b/i.test(goal);
+  if (denied) return false;
+  return kind === 'EMAIL'
+    ? /\b(?:send|deliver|transmit)\b/i.test(goal)
+    : /\b(?:submit|save|continue|confirm|register|send|finish)\b/i.test(goal);
+}
+
 /**
  * Treat model output as untrusted. This second layer prevents an SLM from
  * inventing recipients or personal form values and independently gates commit
@@ -54,7 +63,7 @@ export function guardPromptTaskIntent(goal: string, intent: PromptTaskIntent): P
     if (!messageWasSupplied && !allowsGeneratedEmailMessage(goal)) {
       return blocked('The model proposed email text that was neither supplied nor requested as generated content.');
     }
-    return intent;
+    return { ...intent, submit: intent.submit && allowsCommit(goal, 'EMAIL') };
   }
 
   if (intent.kind === 'FORM') {
@@ -67,5 +76,7 @@ export function guardPromptTaskIntent(goal: string, intent: PromptTaskIntent): P
     }
   }
 
-  return intent;
+  return intent.kind === 'FORM'
+    ? { ...intent, submit: intent.submit && allowsCommit(goal, 'FORM') }
+    : intent;
 }
