@@ -1,8 +1,19 @@
 import { describe, it, expect, vi } from 'vitest';
 import WebLLMModel from '../../src/model/WebLLMModel';
 import type { OffscreenInferenceHost } from '../../src/offscreen/offscreen';
-import type { InferenceResponseMessage } from '../../src/contracts/message-schema';
+import type { InferenceResponseMessage, InferenceRequestInput } from '../../src/contracts/message-schema';
+import type { DOMSnapshot } from '../../src/contracts/dom-schema';
 import { ModelError } from '../../src/model/errors';
+
+const snapshot: DOMSnapshot = {
+  snapshotId: 's1',
+  url: 'https://example.test/form',
+  title: 'Example form',
+  elements: [
+    { id: 'e1', tag: 'input', label: 'Email', type: 'email', name: 'email' },
+    { id: 'e2', tag: 'button', text: 'Apply now' },
+  ],
+};
 
 function makeMockHost(response: Partial<InferenceResponseMessage>): OffscreenInferenceHost {
   const modelAction = response.modelAction ?? { type: 'CLICK', targetId: 'btn' };
@@ -28,7 +39,7 @@ describe('WebLLMModel adapter', () => {
 
     await model.initialize();
 
-    const resp = await model.generate({ task: 'Click the button' });
+    const resp = await model.generate({ task: 'Click the button', snapshot });
     expect(typeof resp.text).toBe('string');
     expect(resp.usage).toBeDefined();
     expect(resp.latencyMs).toBeDefined();
@@ -81,8 +92,8 @@ describe('WebLLMModel adapter', () => {
 
     const model = new WebLLMModel({}, { hostFactory: () => host });
     await model.initialize();
-    await model.generate({ task: 'one' });
-    await model.generate({ task: 'two' });
+    await model.generate({ task: 'one', snapshot });
+    await model.generate({ task: 'two', snapshot });
 
     expect(requestSpy).toHaveBeenCalledTimes(2);
 
@@ -98,6 +109,127 @@ describe('WebLLMModel adapter', () => {
     await model.dispose();
   });
 
+  it('requests and returns structured task context for prompt-only workflows', async () => {
+    const requestSpy = vi.fn(async (request: InferenceRequestInput) => ({
+      type: 'inference/response',
+      requestId: request.requestId,
+      responseKind: 'task_intent',
+      taskIntent: {
+        kind: 'EMAIL',
+        recipients: 'person@example.com',
+        subject: 'Hello',
+        message: 'Generated message',
+        fields: [],
+        submit: true,
+        reason: 'Explicit email request.',
+      },
+      metrics: { modelId: 'person1', inferenceMs: 5 },
+    } as InferenceResponseMessage));
+    const host: OffscreenInferenceHost = {
+      requestInference: requestSpy,
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+    const model = new WebLLMModel({}, { hostFactory: () => host });
+    await model.initialize();
+
+    const intent = await model.generateTaskIntent({
+      requestId: 'task-context-1',
+      goal: 'Send an email to person@example.com',
+      snapshot,
+      prompt: 'FINAL TASK PROMPT',
+      responseKind: 'task_intent',
+    });
+
+    expect(requestSpy).toHaveBeenCalledWith(expect.objectContaining({
+      responseKind: 'task_intent',
+      prompt: 'FINAL TASK PROMPT',
+    }));
+    expect(intent).toMatchObject({ kind: 'EMAIL', recipients: 'person@example.com', submit: true });
+  });
+
+  it('recreates the worker once when a legacy action response is returned for task context', async () => {
+    const firstHost: OffscreenInferenceHost = {
+      requestInference: vi.fn(async () => ({
+        type: 'inference/response',
+        requestId: 'task-context-legacy',
+        responseKind: 'action',
+        modelAction: { type: 'CLICK', targetId: 'e2' },
+        metrics: { modelId: 'person1' },
+      } as InferenceResponseMessage)),
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+    const secondHost: OffscreenInferenceHost = {
+      requestInference: vi.fn(async (request: InferenceRequestInput) => ({
+        type: 'inference/response',
+        requestId: request.requestId,
+        responseKind: 'task_intent',
+        taskIntent: {
+          kind: 'FORM',
+          recipients: '',
+          subject: '',
+          message: '',
+          fields: [{ field: 'Age', value: '22' }],
+          submit: false,
+          reason: 'Mapped the supplied age.',
+        },
+        metrics: { modelId: 'person1' },
+      } as InferenceResponseMessage)),
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+    const hostFactory = vi.fn()
+      .mockReturnValueOnce(firstHost)
+      .mockReturnValueOnce(secondHost);
+    const model = new WebLLMModel({}, { hostFactory });
+    await model.initialize();
+
+    const intent = await model.generateTaskIntent({
+      requestId: 'task-context-legacy',
+      goal: 'Fill age with 22',
+      snapshot,
+      responseKind: 'task_intent',
+    });
+
+    expect(firstHost.dispose).toHaveBeenCalledTimes(1);
+    expect(hostFactory).toHaveBeenCalledTimes(2);
+    expect(secondHost.requestInference).toHaveBeenCalledWith(expect.objectContaining({
+      requestId: 'task-context-legacy-protocol-retry',
+      responseKind: 'task_intent',
+    }));
+    expect(intent.fields).toEqual([{ field: 'Age', value: '22' }]);
+  });
+
+  it('cancels and reports a bounded timeout instead of hanging indefinitely', async () => {
+    vi.useFakeTimers();
+    try {
+      const requestSpy = vi.fn(async () => new Promise<InferenceResponseMessage>(() => undefined));
+      const cancelInference = vi.fn();
+      const host: OffscreenInferenceHost = {
+        requestInference: requestSpy,
+        cancelInference,
+        dispose: vi.fn(),
+        getWorker: () => ({} as Worker),
+      };
+      const model = new WebLLMModel({}, { hostFactory: () => host, inferenceTimeoutMs: 1_000 });
+      await model.initialize();
+      const pending = model.generate({ task: 'Click apply', snapshot }).catch((error: Error) => error);
+
+      await vi.advanceTimersByTimeAsync(1_001);
+      const outcome = await pending;
+      expect(outcome).toBeInstanceOf(ModelError);
+      if (!(outcome instanceof Error)) throw new Error('Expected timeout error.');
+      expect(outcome.message).toContain('timed out');
+      expect(cancelInference).toHaveBeenCalledWith(expect.any(String), 'Inference timed out.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('inference failure maps to ModelError and no fallback', async () => {
     const requestSpy = vi.fn().mockRejectedValue(new Error('worker failed'));
 
@@ -111,7 +243,7 @@ describe('WebLLMModel adapter', () => {
     const model = new WebLLMModel({}, { hostFactory: () => host });
     await model.initialize();
 
-    await expect(model.generate({ task: 'something' })).rejects.toBeInstanceOf(ModelError);
+    await expect(model.generate({ task: 'something', snapshot })).rejects.toBeInstanceOf(ModelError);
     // Ensure our mock host was called and no other network code executed.
     expect(requestSpy).toHaveBeenCalledTimes(1);
 
@@ -126,5 +258,117 @@ describe('WebLLMModel adapter', () => {
     await model.dispose();
 
     await expect(model.generate({ task: 'after dispose' })).rejects.toBeInstanceOf(ModelError);
+  });
+
+  it('forwards the actual snapshot to the inference request', async () => {
+    const received: InferenceRequestInput[] = [];
+    const requestSpy = vi.fn().mockImplementation(async (request: InferenceRequestInput) => {
+      received.push(request);
+      return {
+        type: 'inference/response',
+        requestId: 'r1',
+        modelAction: { type: 'CLICK', targetId: 'e2' },
+        metrics: { modelId: 'person1', inferenceMs: 5 },
+      } as InferenceResponseMessage;
+    });
+
+    const host: OffscreenInferenceHost = {
+      requestInference: requestSpy,
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+
+    const model = new WebLLMModel({}, { hostFactory: () => host });
+    await model.initialize();
+
+    await model.generate({ task: 'Click apply', context: 'PAGE', snapshot });
+
+    expect(requestSpy).toHaveBeenCalledTimes(1);
+    expect(received[0].snapshot).toBe(snapshot);
+    expect(received[0].goal).toBe('Click apply');
+  });
+
+  it('forwards the exact prebuilt action prompt and request contract', async () => {
+    const received: InferenceRequestInput[] = [];
+    const requestSpy = vi.fn().mockImplementation(async (request: InferenceRequestInput) => {
+      received.push(request);
+      return {
+        type: 'inference/response',
+        requestId: request.requestId,
+        modelAction: { type: 'CLICK', targetId: 'e2' },
+        metrics: { modelId: 'person1', inferenceMs: 5 },
+      } as InferenceResponseMessage;
+    });
+
+    const host: OffscreenInferenceHost = {
+      requestInference: requestSpy,
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+
+    const model = new WebLLMModel({}, { hostFactory: () => host });
+    await model.initialize();
+    await model.generate({
+      task: 'Click apply',
+      snapshot,
+      prompt: 'EXACT FINAL PROMPT',
+      requestId: 'req-exact-prompt',
+      taskContext: { allowed_capabilities: ['CLICK'] },
+    });
+
+    expect(received[0]).toMatchObject({
+      requestId: 'req-exact-prompt',
+      goal: 'Click apply',
+      snapshot,
+      prompt: 'EXACT FINAL PROMPT',
+      taskContext: { allowed_capabilities: ['CLICK'] },
+    });
+    await model.dispose();
+  });
+
+  it('does not fabricate an empty snapshot for the inference request', async () => {
+    const received: InferenceRequestInput[] = [];
+    const requestSpy = vi.fn().mockImplementation(async (request: InferenceRequestInput) => {
+      received.push(request);
+      return {
+        type: 'inference/response',
+        requestId: 'r1',
+        modelAction: { type: 'CLICK', targetId: 'e2' },
+        metrics: { modelId: 'person1', inferenceMs: 5 },
+      } as InferenceResponseMessage;
+    });
+
+    const host: OffscreenInferenceHost = {
+      requestInference: requestSpy,
+      cancelInference: vi.fn(),
+      dispose: vi.fn(),
+      getWorker: () => ({} as Worker),
+    };
+
+    const model = new WebLLMModel({}, { hostFactory: () => host });
+    await model.initialize();
+
+    await model.generate({ task: 'Fill the email', snapshot });
+
+    const sentSnapshot = received[0].snapshot;
+    expect(sentSnapshot).toBe(snapshot);
+    expect(sentSnapshot.snapshotId).toBe('s1');
+    expect(sentSnapshot.elements).toEqual([
+      { id: 'e1', tag: 'input', label: 'Email', type: 'email', name: 'email' },
+      { id: 'e2', tag: 'button', text: 'Apply now' },
+    ]);
+  });
+
+  it('fails explicitly when a snapshot is missing', async () => {
+    const host = makeMockHost({});
+    const model = new WebLLMModel({}, { hostFactory: () => host });
+    await model.initialize();
+
+    await expect(model.generate({ task: 'Do something', context: 'PAGE' })).rejects.toMatchObject({
+      code: 'INVALID_REQUEST',
+    });
+    await model.dispose();
   });
 });

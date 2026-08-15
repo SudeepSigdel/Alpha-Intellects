@@ -3,6 +3,7 @@ import {
   CreateMLCEngine,
   CreateWebWorkerMLCEngine,
   prebuiltAppConfig,
+  type ChatCompletionRequest,
   type InitProgressCallback,
   type InitProgressReport,
 } from '@mlc-ai/web-llm';
@@ -12,6 +13,8 @@ import type {
   InferenceRequestInput,
 } from '../../src/contracts/message-schema';
 import { ALLOWED_ACTIONS } from '../../src/contracts/action-schema';
+import { MODEL_ACTION_JSON_SCHEMA_STRING } from '../../src/model/action-json-schema';
+import { TASK_INTENT_JSON_SCHEMA_STRING } from '../../src/model/task-intent-json-schema';
 import {
   buildInferencePrompt,
   calculateTokensPerSecond,
@@ -19,7 +22,7 @@ import {
   parseModelAction,
   serializeInferenceMessage,
 } from '../../src/offscreen/inference-shared';
-import { createInferenceWorkerRuntime } from '../../src/offscreen/inference.worker';
+import { createInferenceWorkerRuntime, inferenceRequestMessageToInput } from '../../src/offscreen/inference.worker';
 import {
   bootstrapOffscreenDocument,
   createOffscreenInferenceHost,
@@ -131,6 +134,47 @@ describe('Person 1 inference slice', () => {
     expect(prompt).toContain('CLICK: {"type":"CLICK","targetId":"<element id>"}');
     expect(prompt).toContain('NAVIGATE: {"type":"NAVIGATE","url":"<url>"}');
     expect(prompt).toContain('Do not generate version, requestId, or snapshotId.');
+    expect(prompt).toContain('Never invent names, emails, phone numbers, addresses, dates, credentials, or other form values.');
+    expect(prompt).toContain('TYPE only text that the user explicitly supplied in the task.');
+    expect(prompt).not.toContain('Alex Morgan');
+    expect(prompt).not.toContain('Sample value');
+  });
+
+  it('passes an explicitly supplied final prompt to the model unchanged', async () => {
+    enableWebGPU();
+    const createCompletion = vi.fn(async (completionRequest: ChatCompletionRequest) => {
+      expect(completionRequest.messages).toBeDefined();
+      return {
+        choices: [{ message: { content: '{"type":"CLICK","targetId":"e2"}' } }],
+        usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 },
+      };
+    });
+    const runtime = createInferenceWorkerRuntime({
+      createEngine: vi.fn(async () => ({
+        chat: { completions: { create: createCompletion } },
+        interruptGenerate: vi.fn(),
+        unload: vi.fn(),
+      })) as unknown as typeof CreateMLCEngine,
+    });
+
+    const exactPrompt = 'EXACT PROMPT FROM action-prompt.ts';
+    const response = await runtime.handleRequest({ ...request, prompt: exactPrompt });
+
+    expect(response.type).toBe(INFERENCE_MESSAGE_TYPES.RESPONSE);
+    expect(createCompletion).toHaveBeenCalledWith(expect.objectContaining({
+      messages: [
+        expect.objectContaining({ role: 'system' }),
+        { role: 'user', content: exactPrompt },
+      ],
+      response_format: {
+        type: 'json_object',
+        schema: MODEL_ACTION_JSON_SCHEMA_STRING,
+      },
+    }));
+
+    const completionRequest = createCompletion.mock.calls[0]?.[0];
+    expect(typeof completionRequest?.response_format?.schema).toBe('string');
+    expect(() => JSON.parse(completionRequest?.response_format?.schema ?? '')).not.toThrow();
   });
 
   it('parses a valid model action from JSON', () => {
@@ -245,6 +289,72 @@ describe('Person 1 inference slice', () => {
       (message as { type?: string }).type === INFERENCE_MESSAGE_TYPES.PROGRESS &&
       'timeElapsed' in message
     ))).toBe(true);
+  });
+
+  it('preserves task_intent at the actual worker message-to-runtime boundary', () => {
+    const message = createInferenceRequestMessage({
+      ...request,
+      responseKind: 'task_intent',
+      prompt: 'FINAL TASK CONTEXT PROMPT',
+    });
+
+    expect(inferenceRequestMessageToInput(message)).toEqual({
+      requestId: request.requestId,
+      goal: request.goal,
+      snapshot,
+      taskContext: undefined,
+      prompt: 'FINAL TASK CONTEXT PROMPT',
+      responseKind: 'task_intent',
+    });
+  });
+
+  it('uses the task-context grammar and returns structured prompt-only email context', async () => {
+    enableWebGPU();
+    const createCompletion = vi.fn(async (completionRequest: ChatCompletionRequest) => {
+      expect(completionRequest.max_tokens).toBe(512);
+      expect(completionRequest.response_format).toEqual({
+        type: 'json_object',
+        schema: TASK_INTENT_JSON_SCHEMA_STRING,
+      });
+      return {
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              kind: 'EMAIL',
+              recipients: 'person@example.com',
+              subject: 'Release ready',
+              message: 'The release is ready.',
+              fields: [],
+              submit: true,
+              reason: 'Explicit send request.',
+            }),
+          },
+        }],
+      };
+    });
+    const runtime = createInferenceWorkerRuntime({
+      createEngine: vi.fn(async () => ({
+        chat: { completions: { create: createCompletion } },
+        interruptGenerate: vi.fn(),
+        unload: vi.fn(),
+      })) as unknown as typeof CreateMLCEngine,
+    });
+
+    const response = await runtime.handleRequest({
+      ...request,
+      responseKind: 'task_intent',
+      prompt: 'FINAL TASK CONTEXT PROMPT',
+    });
+
+    expect(response.type).toBe(INFERENCE_MESSAGE_TYPES.RESPONSE);
+    if (response.type !== INFERENCE_MESSAGE_TYPES.RESPONSE) throw new Error('Expected response.');
+    expect(response.responseKind).toBe('task_intent');
+    expect(response.taskIntent).toMatchObject({
+      kind: 'EMAIL',
+      recipients: 'person@example.com',
+      submit: true,
+    });
+    expect(response.modelAction).toBeUndefined();
   });
 
   it('rejects malformed model output as a controlled error', async () => {
@@ -392,6 +502,26 @@ describe('Person 1 inference slice', () => {
       throw new Error('Expected an error message.');
     }
     expect(response.error.code).toBe('MODEL_LOAD_FAILED');
+  });
+
+  it('rejects a worker response that does not match its declared structured-output contract', async () => {
+    const worker = new FakeWorker();
+    const host = createOffscreenInferenceHost({ workerFactory: () => worker as unknown as Worker });
+    const pending = host.requestInference({
+      ...request,
+      responseKind: 'task_intent',
+    });
+
+    worker.emitMessage({
+      type: INFERENCE_MESSAGE_TYPES.RESPONSE,
+      requestId: request.requestId,
+      responseKind: 'task_intent',
+      modelAction: { type: 'CLICK', targetId: 'e2' },
+      metrics: { modelId: PERSON1_MODEL_ID },
+    });
+
+    await expect(pending).rejects.toMatchObject({ code: 'WORKER_FAILURE' });
+    host.dispose();
   });
 
   it('forwards worker messages through the offscreen host contract shape', async () => {

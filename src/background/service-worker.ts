@@ -6,6 +6,9 @@ import {
   type HealthCheckRequest,
   type BackgroundHealthCheckResponse,
 } from '../contracts/extension-message-schema';
+import { clickComposeSendInPage, runEmailComposeInPage, runFormSubmitInPage, runTargetActionInPage } from '../content/page-action';
+
+const CONTENT_SCRIPT_FILE = 'content-script.js';
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel
@@ -17,6 +20,69 @@ chrome.runtime.onInstalled.addListener(() => {
 
 function escapeAttributeValue(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function isMissingReceivingEndError(error: unknown): boolean {
+  return error instanceof Error && error.message.includes('Receiving end does not exist');
+}
+
+async function ensureContentScriptInjected(tabId: number): Promise<void> {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: [CONTENT_SCRIPT_FILE],
+  });
+}
+
+async function requestDomSnapshot(tabId: number): Promise<ExtractDomResponse> {
+  try {
+    const response = (await chrome.tabs.sendMessage(tabId, {
+      type: EXTENSION_MESSAGE_TYPES.EXTRACT_DOM,
+      tabId,
+    })) as ExtractDomResponse | undefined;
+
+    if (!response) {
+      return { ok: false, error: 'No response from content script' };
+    }
+
+    return response;
+  } catch (error) {
+    if (isMissingReceivingEndError(error)) {
+      try {
+        await ensureContentScriptInjected(tabId);
+      } catch {
+        return {
+          ok: false,
+          error: 'The active tab has no content script and could not be injected. Reload a regular webpage and try again.',
+        };
+      }
+
+      try {
+        const retryResponse = (await chrome.tabs.sendMessage(tabId, {
+          type: EXTENSION_MESSAGE_TYPES.EXTRACT_DOM,
+          tabId,
+        })) as ExtractDomResponse | undefined;
+
+        if (!retryResponse) {
+          return { ok: false, error: 'No response from content script' };
+        }
+
+        return retryResponse;
+      } catch (retryError) {
+        if (isMissingReceivingEndError(retryError)) {
+          return {
+            ok: false,
+            error: 'The active tab has no content script. Reload a regular webpage and try again.',
+          };
+        }
+
+        const messageText = retryError instanceof Error ? retryError.message : 'Unknown extraction error';
+        return { ok: false, error: messageText };
+      }
+    }
+
+    const messageText = error instanceof Error ? error.message : 'Unknown extraction error';
+    return { ok: false, error: messageText };
+  }
 }
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
@@ -43,17 +109,7 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
           return;
         }
 
-        const response = (await chrome.tabs.sendMessage(tabId, {
-          type: EXTENSION_MESSAGE_TYPES.EXTRACT_DOM,
-          tabId,
-        })) as ExtractDomResponse | undefined;
-
-        if (!response) {
-          sendResponse({ ok: false, error: 'No response from content script' } satisfies ExtractDomResponse);
-          return;
-        }
-
-        sendResponse(response);
+        sendResponse(await requestDomSnapshot(tabId));
       } catch (error) {
         const messageText = error instanceof Error ? error.message : 'Unknown extraction error';
         sendResponse({ ok: false, error: messageText } satisfies ExtractDomResponse);
@@ -90,6 +146,40 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
         return;
       }
 
+      if (operation.op === 'RUN_EMAIL_COMPOSE') {
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: runEmailComposeInPage,
+          args: [{
+            recipients: operation.recipients,
+            subject: operation.subject,
+            message: operation.message,
+            send: operation.send,
+          }],
+        });
+        sendResponse({ ok: true, result: result ?? { ok: false, reason: 'missing-result' } });
+        return;
+      }
+
+      if (operation.op === 'RUN_FORM_SUBMIT') {
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: runFormSubmitInPage,
+          args: [operation.attributeName, operation.targetValue],
+        });
+        sendResponse({ ok: true, result: result ?? { ok: false, reason: 'missing-result' } });
+        return;
+      }
+
+      if (operation.op === 'CLICK_COMPOSE_SEND') {
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: clickComposeSendInPage,
+        });
+        sendResponse({ ok: true, result: result ?? { ok: false, reason: 'missing-result' } });
+        return;
+      }
+
       if (operation.op === 'HAS_TARGET') {
         const [{ result }] = await chrome.scripting.executeScript({
           target: { tabId },
@@ -105,46 +195,7 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
 
       const [{ result }] = await chrome.scripting.executeScript({
         target: { tabId },
-        func: (attributeName, targetValue, mode, payload) => {
-          const selector = `[${attributeName}="${targetValue}"]`;
-          const element = document.querySelector(selector);
-          if (!element) {
-            return { ok: false, reason: 'missing-target' };
-          }
-
-          if (mode === 'CLICK') {
-            (element as HTMLElement).click();
-            return { ok: true };
-          }
-
-          if (mode === 'TYPE') {
-            if (!(element instanceof HTMLInputElement) && !(element instanceof HTMLTextAreaElement)) {
-              return { ok: false, reason: 'not-text-input' };
-            }
-
-            element.focus();
-            element.value = payload ?? '';
-            element.dispatchEvent(new Event('input', { bubbles: true }));
-            element.dispatchEvent(new Event('change', { bubbles: true }));
-            return { ok: true };
-          }
-
-          if (!(element instanceof HTMLSelectElement)) {
-            return { ok: false, reason: 'not-select' };
-          }
-
-          const byValue = Array.from(element.options).find((option) => option.value === payload);
-          const byLabel = Array.from(element.options).find((option) => option.label === payload);
-          const selected = byValue ?? byLabel;
-          if (!selected) {
-            return { ok: false, reason: 'option-not-found' };
-          }
-
-          element.value = selected.value;
-          element.dispatchEvent(new Event('input', { bubbles: true }));
-          element.dispatchEvent(new Event('change', { bubbles: true }));
-          return { ok: true };
-        },
+        func: runTargetActionInPage,
         args: [
           operation.attributeName,
           escapeAttributeValue(operation.targetValue),

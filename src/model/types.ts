@@ -1,9 +1,13 @@
+import type { TaskContext } from '../contracts/capability-schema';
 import type { DOMSnapshot } from '../contracts/dom-schema';
 
 export interface ModelRequest {
   task: string;
   context?: string;
   snapshot?: DOMSnapshot;
+  prompt?: string;
+  requestId?: string;
+  taskContext?: TaskContext;
 }
 
 export interface ModelUsage {

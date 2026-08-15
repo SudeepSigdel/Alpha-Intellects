@@ -9,7 +9,7 @@ function assertNever(value: never): never {
 }
 
 export const MVP_POLICY: CapabilityPolicy = {
-  allowed: ["TYPE_TEXT"],
+  allowed: ["TYPE"],
   denied: ["NAVIGATE"],
 };
 
@@ -20,7 +20,7 @@ export function getRequiredCapability(
     case "CLICK":
       return "CLICK";
     case "TYPE":
-      return "TYPE_TEXT";
+      return "TYPE";
     case "SELECT":
       return "SELECT";
     case "SCROLL":

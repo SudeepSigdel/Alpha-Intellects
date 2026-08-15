@@ -15,7 +15,7 @@ export type ActionEntry = {
 
 const ALLOWED_CAPABILITIES: Capability[] = ['CLICK', 'TYPE', 'SELECT', 'SCROLL', 'NAVIGATE'];
 
-const RESTRICTED_CAPABILITIES: Capability[] = ['UPLOAD', 'PAYMENT', 'SEND_EMAIL', 'FILE_READ'];
+const RESTRICTED_CAPABILITIES: Capability[] = ['UPLOAD', 'PAYMENT', 'FILE_READ'];
 
 import { useState } from 'react';
 
@@ -47,7 +47,11 @@ function StatusDot({ color }: { color: string }) {
 
 function App() {
   const [goal, setGoal] = useState('');
-  const { entries, busy, run, clear } = useAgentActions();
+  const [url, setUrl] = useState('');
+  const { entries, prompt, busy, modelState, setupModel, run, clear } = useAgentActions();
+  const modelBusy = modelState.status === 'checking' || modelState.status === 'downloading' || modelState.status === 'initializing';
+  const modelReady = modelState.status === 'ready';
+  const canRun = !busy && goal.trim().length > 0;
 
   return (
     <div className="flex min-h-full flex-col bg-zinc-950 text-zinc-100">
@@ -65,28 +69,97 @@ function App() {
       </header>
 
       <main className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
+        <section className={`rounded-lg border px-4 py-3 ${modelReady ? 'border-emerald-400/20 bg-emerald-400/5' : 'border-amber-400/20 bg-zinc-900'}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-medium text-zinc-200">Local model setup</h2>
+              <p className="mt-1 text-xs text-zinc-500">Qwen2.5 0.5B · approximately {Math.round(modelState.requiredVramMb)} MB VRAM</p>
+            </div>
+            <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${
+              modelReady
+                ? 'bg-emerald-400/10 text-emerald-300 ring-emerald-400/30'
+                : modelState.status === 'error' || modelState.status === 'unsupported'
+                  ? 'bg-red-400/10 text-red-300 ring-red-400/30'
+                  : 'bg-amber-400/10 text-amber-300 ring-amber-400/30'
+            }`}>
+              {modelState.status.toUpperCase()}
+            </span>
+          </div>
+          <p className="mt-3 text-xs text-zinc-400">{modelState.error ?? modelState.message}</p>
+          {modelBusy ? (
+            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-zinc-800">
+              <div
+                className="h-full rounded-full bg-emerald-400 transition-all"
+                style={{ width: `${Math.max(2, Math.round(modelState.progress * 100))}%` }}
+              />
+            </div>
+          ) : null}
+          {!modelReady && modelState.status !== 'unsupported' ? (
+            <button
+              type="button"
+              onClick={() => void setupModel()}
+              disabled={modelBusy}
+              className="mt-3 inline-flex w-full items-center justify-center rounded-md bg-emerald-400 px-3 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
+            >
+              {modelBusy ? 'Preparing local model…' : modelState.status === 'error' ? 'Retry model setup' : 'Download and prepare model'}
+            </button>
+          ) : null}
+          <p className="mt-2 text-[11px] text-zinc-600">The executable WASM ships with AegisWeb. Model weights are downloaded once and cached in IndexedDB.</p>
+        </section>
+
         <section className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
-          <label htmlFor="goal" className="text-sm font-medium text-zinc-200">
-            Task goal
+          <label htmlFor="website-url" className="text-sm font-medium text-zinc-200">
+            Website URL <span className="font-normal text-zinc-500">(optional; it can also be included in the prompt)</span>
           </label>
           <input
-            id="goal"
-            type="text"
-            placeholder="What should I do?"
-            value={goal}
-            onChange={(event) => setGoal(event.target.value)}
+            id="website-url"
+            type="url"
+            placeholder="https://example.com/form"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
             className="mt-2 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40"
           />
-          <p className="mt-2 text-xs text-zinc-500">Try: search Codefest Nepal on Bing</p>
+
+          <label htmlFor="goal" className="mt-3 block text-sm font-medium text-zinc-200">
+            Task prompt <span className="font-normal text-zinc-500">(describe the complete task in one instruction)</span>
+          </label>
+          <textarea
+            id="goal"
+            placeholder="Example: Send a short project update email to person@example.com saying the release is ready."
+            value={goal}
+            onChange={(event) => setGoal(event.target.value)}
+            className="mt-2 min-h-24 w-full resize-y rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm leading-5 text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40"
+          />
+          <p className="mt-2 text-xs text-zinc-500">
+            The local SLM analyzes this instruction, reads the current page, creates structured email/form context, and runs the guarded workflow. Include exact personal values, or explicitly ask for sample/generated data. Passwords, payment data, OTPs, secrets, and file uploads are never generated.
+          </p>
+
           <button
             type="button"
-            onClick={() => void run(goal)}
-            disabled={busy}
+            onClick={() => void run({ goal, url })}
+            disabled={!canRun}
             className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-emerald-400 px-3 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/40 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
           >
-            {busy ? 'Running…' : 'Run'}
+            {busy ? 'Analyzing and running…' : 'Analyze prompt and run'}
           </button>
         </section>
+
+        {prompt ? (
+          <section className="rounded-lg border border-emerald-400/20 bg-zinc-900 px-4 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-zinc-200">Task analysis context</h2>
+              <span className="rounded border border-emerald-400/30 bg-emerald-400/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                READY
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-zinc-500">
+              Built locally from the instruction, derived structured context, and current semantic DOM.
+            </p>
+            <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border border-zinc-800 bg-zinc-950 p-3 font-mono text-[11px] leading-5 text-zinc-300">
+              {prompt}
+            </pre>
+          </section>
+        ) : null}
 
         <section className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
           <h2 className="text-sm font-medium text-zinc-200">Agent status</h2>
@@ -94,8 +167,8 @@ function App() {
             <div className="flex items-center justify-between">
               <dt className="text-zinc-400">Local model</dt>
               <dd className="flex items-center gap-1.5 text-zinc-200">
-                <StatusDot color="bg-emerald-400" />
-                Ready
+                <StatusDot color={modelReady ? 'bg-emerald-400' : modelState.status === 'error' ? 'bg-red-400' : 'bg-amber-400'} />
+                {modelReady ? 'Ready' : modelState.status}
               </dd>
             </div>
             <div className="flex items-center justify-between">

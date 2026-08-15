@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { build as buildWithEsbuild } from 'esbuild';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,21 +27,42 @@ function extensionEntryRoot(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), extensionEntryRoot()],
-  base: './',
-  resolve: {
-    alias: {
-      '@mlc-ai/web-llm': resolve(__dirname, 'src/shims/web-llm.ts'),
+function contentScriptBundle(): Plugin {
+  return {
+    name: 'aegisweb-content-script-bundle',
+    async closeBundle() {
+      const entry = resolve(__dirname, 'src/content/content-script.ts');
+      const outfile = resolve(__dirname, 'dist/content-script.js');
+
+      // MV3 content scripts are classic scripts, not ES modules. Bundle the
+      // complete content script into one synchronous IIFE so its message
+      // listener is registered before chrome.scripting.executeScript resolves.
+      // This also avoids exposing module chunks through web_accessible_resources.
+      await buildWithEsbuild({
+        entryPoints: [entry],
+        outfile,
+        bundle: true,
+        format: 'iife',
+        platform: 'browser',
+        target: ['chrome120'],
+        minify: true,
+        sourcemap: false,
+        legalComments: 'none',
+      });
+
+      console.log('[aegisweb] emitted synchronous classic content script at dist/content-script.js');
     },
-  },
+  };
+}
+
+export default defineConfig({
+  plugins: [react(), contentScriptBundle(), extensionEntryRoot()],
+  base: './',
   build: {
     rollupOptions: {
       input: {
         // Preserve existing offscreen entry used by Person 1 runtime
         offscreen: resolve(__dirname, 'src/offscreen/offscreen.html'),
-        // D3 / main entries
-        'content-script': resolve(__dirname, 'src/content/content-script.ts'),
         sidepanel: 'src/sidepanel/index.html',
         background: 'src/background/service-worker.ts',
       },

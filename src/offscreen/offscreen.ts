@@ -12,14 +12,20 @@ import type {
   InferenceRequestInput,
   InferenceResponseMessage,
   InferenceWorkerMessage,
+  ModelReadyMessage,
+  ModelStatusResponseMessage,
 } from '../contracts/message-schema';
 import {
   createInferenceRequestMessage,
+  createModelPrepareRequestMessage,
+  createModelStatusRequestMessage,
   isInferenceCancelMessage,
   isInferenceErrorMessage,
   isInferenceProgressMessage,
   isInferenceRequestMessage,
   isInferenceResponseMessage,
+  isModelReadyMessage,
+  isModelStatusResponseMessage,
   serializeInferenceMessage,
 } from './inference-shared';
 
@@ -33,6 +39,8 @@ export interface OffscreenInferenceHostOptions {
 
 export interface OffscreenInferenceHost {
   requestInference: (request: InferenceRequestInput) => Promise<InferenceResponseMessage>;
+  getModelStatus?: (requestId: string) => Promise<ModelStatusResponseMessage>;
+  prepareModel?: (requestId: string) => Promise<ModelReadyMessage>;
   cancelInference: (requestId: string, reason?: string) => void;
   dispose: () => void;
   getWorker: () => WorkerLike;
@@ -61,7 +69,7 @@ export function createOffscreenInferenceHost(
   const pendingRequests = new Map<
     string,
     {
-      resolve: (value: InferenceResponseMessage) => void;
+      resolve: (value: InferenceResponseMessage | ModelStatusResponseMessage | ModelReadyMessage) => void;
       reject: (reason?: unknown) => void;
     }
   >();
@@ -75,11 +83,27 @@ export function createOffscreenInferenceHost(
       return;
     }
 
-    if (isInferenceResponseMessage(message)) {
+    if (
+      isInferenceResponseMessage(message) ||
+      isModelStatusResponseMessage(message) ||
+      isModelReadyMessage(message)
+    ) {
       const pending = pendingRequests.get(message.requestId);
       if (pending) {
         pending.resolve(serializeInferenceMessage(message));
         pendingRequests.delete(message.requestId);
+      }
+      return;
+    }
+
+    const rawResponse: unknown = event.data;
+    if (isObject(rawResponse) && rawResponse.type === INFERENCE_MESSAGE_TYPES.RESPONSE && typeof rawResponse.requestId === 'string') {
+      const pending = pendingRequests.get(rawResponse.requestId);
+      if (pending) {
+        pending.reject(new WorkerFailureError(
+          'Inference worker returned a response that does not match the requested structured-output contract.',
+        ));
+        pendingRequests.delete(rawResponse.requestId);
       }
       return;
     }
@@ -109,8 +133,20 @@ export function createOffscreenInferenceHost(
       const requestMessage = serializeInferenceMessage(createInferenceRequestMessage(request));
 
       return new Promise<InferenceResponseMessage>((resolve, reject) => {
-        pendingRequests.set(request.requestId, { resolve, reject });
+        pendingRequests.set(request.requestId, { resolve: resolve as (value: InferenceResponseMessage | ModelStatusResponseMessage | ModelReadyMessage) => void, reject });
         worker.postMessage(requestMessage);
+      });
+    },
+    getModelStatus(requestId: string): Promise<ModelStatusResponseMessage> {
+      return new Promise<ModelStatusResponseMessage>((resolve, reject) => {
+        pendingRequests.set(requestId, { resolve: resolve as (value: InferenceResponseMessage | ModelStatusResponseMessage | ModelReadyMessage) => void, reject });
+        worker.postMessage(createModelStatusRequestMessage(requestId));
+      });
+    },
+    prepareModel(requestId: string): Promise<ModelReadyMessage> {
+      return new Promise<ModelReadyMessage>((resolve, reject) => {
+        pendingRequests.set(requestId, { resolve: resolve as (value: InferenceResponseMessage | ModelStatusResponseMessage | ModelReadyMessage) => void, reject });
+        worker.postMessage(createModelPrepareRequestMessage(requestId));
       });
     },
     cancelInference(requestId: string, reason?: string): void {

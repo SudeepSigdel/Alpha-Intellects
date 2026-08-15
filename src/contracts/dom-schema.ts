@@ -2,6 +2,7 @@ export interface DOMOption {
   value: string;
   text: string;
   selected?: boolean;
+  disabled?: boolean;
 }
 
 export interface DOMElement {
@@ -14,6 +15,16 @@ export interface DOMElement {
   ariaLabel?: string;
   type?: string;
   name?: string;
+  htmlId?: string;
+  title?: string;
+  groupLabel?: string;
+  hasValue?: boolean;
+  autocomplete?: string;
+  min?: string;
+  max?: string;
+  required?: boolean;
+  valid?: boolean;
+  readOnly?: boolean;
   disabled?: boolean;
   checked?: boolean;
   selected?: boolean;

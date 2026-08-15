@@ -31,6 +31,9 @@ function formatOption(option: DOMOption): string {
   if (option.selected) {
     parts.push('selected');
   }
+  if (option.disabled) {
+    parts.push('disabled');
+  }
 
   return parts.join(' ');
 }
@@ -45,6 +48,28 @@ function formatElement(element: DOMElement): string[] {
   pushField(parts, 'ariaLabel', element.ariaLabel);
   pushField(parts, 'type', element.type);
   pushField(parts, 'name', element.name);
+  pushField(parts, 'htmlId', element.htmlId);
+  pushField(parts, 'title', element.title);
+  pushField(parts, 'groupLabel', element.groupLabel);
+  pushField(parts, 'autocomplete', element.autocomplete);
+  pushField(parts, 'min', element.min);
+  pushField(parts, 'max', element.max);
+
+  if (element.hasValue && element.type !== 'password' && element.type !== 'file') {
+    parts.push('filled');
+  }
+
+  if (element.required) {
+    parts.push('required');
+  }
+
+  if (element.valid === false) {
+    parts.push('invalid');
+  }
+
+  if (element.readOnly) {
+    parts.push('readonly');
+  }
 
   if (element.disabled) {
     parts.push('disabled');

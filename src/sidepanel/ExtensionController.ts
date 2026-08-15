@@ -9,7 +9,15 @@ import {
 } from '../contracts/extension-message-schema';
 import type { DOMSnapshot } from '../contracts/dom-schema';
 
-const TARGET_ATTRIBUTE = 'data-browser-target';
+const TARGET_ATTRIBUTE = 'data-browser-interactive-id';
+
+const MESSAGE_TIMEOUT_MS = 10_000;
+
+const BACKGROUND_DISCONNECTED_MESSAGE =
+  'Background worker is not connected. Reload the unpacked extension and verify the dist build is loaded.';
+
+const NO_RESPONSE_MESSAGE =
+  'The extension did not respond. Make sure the extension is loaded, focus a regular webpage, and try again.';
 
 type TabId = number;
 
@@ -26,6 +34,122 @@ export class ExtensionController {
       return this.success('NAVIGATE', { value: url });
     } catch {
       return this.failure('NAVIGATE', 'Could not navigate to the requested URL');
+    }
+  }
+
+  async navigateAndWait(value: string, timeoutMs = 15_000): Promise<BrowserActionResult> {
+    const url = this.readTrimmedString(value);
+    if (!url) return this.failure('NAVIGATE', 'URL is required');
+
+    try {
+      const tabId = await this.getActiveTabId();
+      const currentTab = await chrome.tabs.get(tabId);
+      if (typeof currentTab.url === 'string') {
+        const currentUrl = new URL(currentTab.url);
+        const requestedUrl = new URL(url);
+        const sameGmailApp = currentUrl.hostname === 'mail.google.com'
+          && requestedUrl.hostname === 'mail.google.com'
+          && currentUrl.pathname === requestedUrl.pathname;
+        const composeStateIsActive = /(?:[?&#]compose=|compose=new)/i.test(currentTab.url)
+          || /(?:[?&#]compose=|compose=new)/i.test(url);
+        if ((sameGmailApp && composeStateIsActive) || currentTab.url === url) {
+          return this.success('NAVIGATE', { value: currentTab.url });
+        }
+      }
+
+      await this.updateTab(tabId, { url });
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const tab = await chrome.tabs.get(tabId);
+        if (tab.status === 'complete' && typeof tab.url === 'string') {
+          return this.success('NAVIGATE', { value: tab.url });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return this.failure('NAVIGATE', 'Timed out waiting for the destination page to load');
+    } catch (error) {
+      return this.failure('NAVIGATE', error instanceof Error ? error.message : 'Could not navigate to the requested URL');
+    }
+  }
+
+  async composeEmail(input: {
+    recipients: string;
+    subject: string;
+    message: string;
+    send: boolean;
+  }): Promise<BrowserActionResult> {
+    try {
+      const tabId = await this.getActiveTabId();
+      const runResult = (await this.executeInTab(tabId, {
+        op: 'RUN_EMAIL_COMPOSE',
+        ...input,
+      })) as { ok?: boolean; reason?: string } | null;
+
+      if (!runResult?.ok) {
+        const messages: Record<string, string> = {
+          'compose-button-not-found': 'Compose button was not found',
+          'compose-dialog-not-found': 'Mail compose dialog did not become ready',
+          'recipient-field-not-found': 'Recipient field was not found in the compose dialog',
+          'recipient-required': 'At least one recipient is required',
+          'recipient-not-committed': 'Recipient address was not accepted by the mail composer',
+          'subject-field-not-found': 'Subject field was not found in the compose dialog',
+          'subject-not-set': 'Mail composer did not retain the supplied subject',
+          'message-field-not-found': 'Message body was not found in the compose dialog',
+          'message-not-set': 'Mail composer did not retain the supplied message',
+          'send-button-not-found': 'Enabled Send button was not found in the compose dialog',
+          'send-not-confirmed': 'Send was clicked but the compose dialog did not close',
+        };
+        return this.failure(input.send ? 'CLICK' : 'TYPE', messages[runResult?.reason ?? ''] ?? 'Email compose operation failed');
+      }
+
+      return this.success(input.send ? 'CLICK' : 'TYPE');
+    } catch (error) {
+      return this.failure(input.send ? 'CLICK' : 'TYPE', error instanceof Error ? error.message : 'Email compose operation failed');
+    }
+  }
+
+  async submitForm(target: string): Promise<BrowserActionResult> {
+    const normalizedTarget = this.readTrimmedString(target);
+    if (!normalizedTarget) return this.failure('CLICK', 'Submit target is required');
+    try {
+      const tabId = await this.getActiveTabId();
+      const runResult = (await this.executeInTab(tabId, {
+        op: 'RUN_FORM_SUBMIT',
+        attributeName: TARGET_ATTRIBUTE,
+        targetValue: normalizedTarget,
+      })) as { ok?: boolean; reason?: string } | null;
+      if (!runResult?.ok) {
+        if (runResult?.reason === 'missing-target') return this.failure('CLICK', 'Submit control was not found');
+        if (runResult?.reason === 'not-editable') return this.failure('CLICK', 'Submit control is disabled');
+        if (runResult?.reason === 'submission-not-confirmed') {
+          return this.failure('CLICK', 'Submit was clicked, but the page did not confirm that the form was accepted');
+        }
+        return this.failure('CLICK', 'Form submission could not be confirmed');
+      }
+      return this.success('CLICK', { target: normalizedTarget });
+    } catch (error) {
+      return this.failure('CLICK', error instanceof Error ? error.message : 'Form submission failed');
+    }
+  }
+
+  async sendComposeEmail(): Promise<BrowserActionResult> {
+    try {
+      const tabId = await this.getActiveTabId();
+      const runResult = (await this.executeInTab(tabId, {
+        op: 'CLICK_COMPOSE_SEND',
+      })) as { ok?: boolean; reason?: string } | null;
+
+      if (!runResult?.ok) {
+        const reason = runResult?.reason;
+        if (reason === 'compose-dialog-not-found') return this.failure('CLICK', 'Mail compose dialog was not found');
+        if (reason === 'send-button-not-found') return this.failure('CLICK', 'Enabled Send button was not found in the compose dialog');
+        if (reason === 'send-not-confirmed') return this.failure('CLICK', 'Send was clicked but the compose dialog did not close');
+        return this.failure('CLICK', 'Could not send the composed email');
+      }
+
+      return this.success('CLICK');
+    } catch (error) {
+      return this.failure('CLICK', error instanceof Error ? error.message : 'Could not send the composed email');
     }
   }
 
@@ -83,6 +207,10 @@ export class ExtensionController {
       });
 
       if (!response.ok) {
+        if (response.error === 'No response from content script') {
+          throw new Error('The active tab has no content script. Open a regular webpage in the active tab and try again.');
+        }
+
         throw new Error(response.error ?? 'Unknown DOM extraction failure');
       }
 
@@ -150,8 +278,20 @@ export class ExtensionController {
       return 'Target is not a text input or textarea';
     }
 
+    if (reason === 'not-editable') {
+      return 'Target input is disabled, read-only, or sensitive';
+    }
+
     if (reason === 'not-select') {
       return 'Target is not a select element';
+    }
+
+    if (reason === 'recipient-not-committed') {
+      return 'Recipient address was not committed by the mail composer';
+    }
+
+    if (reason === 'send-not-confirmed') {
+      return 'Send was clicked but the mail composer did not confirm completion';
     }
 
     if (reason === 'option-not-found') {
@@ -163,9 +303,21 @@ export class ExtensionController {
 
   private async getActiveTabId(): Promise<TabId> {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+
+    // The side panel has its own window context, so the active tab of the
+    // side panel window may not be the webpage the user is looking at.
+    // Fall back to the last focused window when the side panel window is focused.
+    if (tabs.length === 0 || typeof tabs[0]?.id !== 'number') {
+      const fallback = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const fallbackTabId = fallback[0]?.id;
+      if (typeof fallbackTabId === 'number') {
+        return fallbackTabId;
+      }
+    }
+
     const tabId = tabs[0]?.id;
     if (typeof tabId !== 'number') {
-      throw new Error('No active tab found');
+      throw new Error('No active tab found. Focus a regular webpage in the browser window.');
     }
 
     return tabId;
@@ -188,7 +340,7 @@ export class ExtensionController {
     try {
       const response = (await chrome.runtime.sendMessage(request)) as ExecuteScriptResponse | undefined;
       if (!response) {
-        throw new Error('No response from extension runtime');
+        throw new Error(NO_RESPONSE_MESSAGE);
       }
 
       if (!response.ok) {
@@ -199,10 +351,7 @@ export class ExtensionController {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes('Receiving end does not exist')) {
-        throw new Error(
-          'Background worker is not connected. Reload the unpacked extension and verify the dist build is loaded.',
-          { cause: error },
-        );
+        throw new Error(BACKGROUND_DISCONNECTED_MESSAGE, { cause: error });
       }
 
       throw error;
@@ -213,21 +362,23 @@ export class ExtensionController {
     let response: TResponse | undefined;
 
     try {
-      response = (await chrome.runtime.sendMessage(request)) as TResponse | undefined;
+      response = (await Promise.race([
+        chrome.runtime.sendMessage(request),
+        new Promise<undefined>((resolve) => {
+          setTimeout(() => resolve(undefined), MESSAGE_TIMEOUT_MS);
+        }),
+      ])) as TResponse | undefined;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes('Receiving end does not exist')) {
-        throw new Error(
-          'Background worker is not connected. Reload the unpacked extension and verify the dist build is loaded.',
-          { cause: error },
-        );
+        throw new Error(BACKGROUND_DISCONNECTED_MESSAGE, { cause: error });
       }
 
       throw error;
     }
 
     if (!response) {
-      throw new Error('No response from extension runtime');
+      throw new Error(NO_RESPONSE_MESSAGE);
     }
 
     return response;
