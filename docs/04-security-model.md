@@ -103,3 +103,14 @@ Recommended fields:
 - Snapshot/version identifier.
 
 Do not log raw password values, full page HTML, local file paths, authentication tokens, or complete model prompts by default.
+
+## Local voice-input boundary
+
+Voice dictation is an input convenience, not an authorization mechanism. It only updates the Side Panel task prompt and never starts planning or browser execution.
+
+- Speech recognition is permitted only when Chrome exposes the on-device Web Speech API and accepts `processLocally: true`.
+- AegisWeb does not fall back to server-based speech recognition.
+- Microphone capture starts only after the user presses the microphone control and stops when the Side Panel is hidden, unmounted, or the task begins.
+- Offline language-pack installation is a separate explicit user action. Downloading a pack may require network access, but captured audio and recognition results are processed locally after installation.
+- Audio is neither retained nor written to extension storage. The selected language may be stored; dictated text is handled through the same task-prompt state as typed text.
+- Voice-specific diagnostics must contain state and reason codes only, never audio or transcript text.

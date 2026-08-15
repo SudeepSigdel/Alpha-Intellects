@@ -78,3 +78,29 @@ The MVP should not require API keys. In particular, do not add:
 - Remote model endpoint credentials
 
 If future non-sensitive build flags are needed, document them and expose only values safe for a browser extension bundle.
+
+## Testing local voice input
+
+On-device task dictation requires a Chrome version that implements local Web Speech recognition (Chrome 139 or newer). Manual task entry remains available when the API or selected language is unsupported.
+
+1. Build and load `dist/` as an unpacked extension.
+2. Open the Side Panel and select a voice language.
+3. If prompted, explicitly download that language's offline speech pack.
+4. Press the microphone button and grant browser/system microphone access.
+5. Speak a task, stop recognition, review the inserted transcript, and manually press **Analyze prompt and run**.
+
+AegisWeb always sets `processLocally: true` and does not use cloud speech recognition. Denied microphone permission can be changed in Chrome's extension/site permission settings; reload the Side Panel after changing it.
+
+
+### Recovering from denied microphone permission on macOS
+
+If the Side Panel reports **Microphone permission was denied**, check both permission layers:
+
+1. In Chrome, open `chrome://settings/content/microphone`.
+2. Select the intended microphone and enable **Sites can ask to use your microphone**.
+3. In the extension details page, use **Site settings** and remove any microphone block for the AegisWeb extension origin if one is listed.
+4. Open macOS **System Settings → Privacy & Security → Microphone** and enable **Google Chrome**.
+5. If Chrome was previously disabled at the macOS layer, fully quit Chrome with **Chrome → Quit Google Chrome** and reopen it; closing one window is not sufficient.
+6. Return to `chrome://extensions`, reload AegisWeb, reopen the Side Panel, and press **Retry microphone**.
+
+The Side Panel now performs an explicit `getUserMedia({ audio: true })` permission preflight from the user's microphone click, immediately stops the temporary audio track, and starts local speech recognition only after access is granted. No `audioCapture` or extra host permission is required for this user-initiated microphone request.
